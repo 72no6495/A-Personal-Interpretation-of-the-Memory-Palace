@@ -36,6 +36,8 @@ const light = c => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
 const PAGE_W = 600, PAGE_H = 848;
 const MARGIN_X = 56, TOP = 74, LINE_H = 42, LINES = 16;
 const PAGE_FONT = '600 24px "Klee One", "Hiragino Mincho ProN", "Yu Mincho", serif';
+// 便箋など、同じページ割りを使うもの向け
+export const PAGE = { W: PAGE_W, H: PAGE_H, MARGIN_X, TOP, LINE_H, LINES, FONT: PAGE_FONT };
 const TITLE_FONT = '"Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif';
 
 let measureCtx = null;

@@ -347,7 +347,7 @@ export class Input {
     }
     const t = this.app.tools;
     // 押しているあいだ効くキー（移動など）は、修飾キーなしの code で覚えておく
-    if (!(e.ctrlKey || e.metaKey)) this.keys.add(e.code);
+    if (!(e.ctrlKey || e.metaKey || e.altKey)) this.keys.add(e.code);
     const esc = e.code === 'Escape';
     if (this.app.photo.active) {
       if (esc && this.mode === 'cursor') { this.app.photo.exit(); return; }
@@ -418,6 +418,7 @@ export class Input {
       light: () => { const o = t.selected, w = app.world; if (o && w.hasLight(o)) { w.setLight(o, o.state.light === false); (o.state.light ? sfx.lightOn : sfx.lightOff).call(sfx); app.markDirty(); app.ui.onSelectionChange(o); } },
       tiltForward: () => t.tiltSelected('x', 1), tiltBack: () => t.tiltSelected('x', -1),
       tiltLeft: () => t.tiltSelected('y', -1), tiltRight: () => t.tiltSelected('y', 1),
+      nudgeLeft: () => t.nudgeSelected(-1, 0), nudgeRight: () => t.nudgeSelected(1, 0), nudgeUp: () => t.nudgeSelected(0, 1), nudgeDown: () => t.nudgeSelected(0, -1),
       liftUp: () => t.liftSelected(1), liftDown: () => t.liftSelected(-1), resetPose: () => t.resetPoseSelected(),
       selectContents: () => { if (t.selected) t.selectContents(); },
       group: () => t.groupSelected(), ungroup: () => t.ungroupSelected(),

@@ -828,6 +828,8 @@ export class XRMode {
       this.drawBird(x, B, font);
     } else if (this.mode === 'timer') {
       this.drawTimer(x, B, font);
+    } else if (this.mode === 'letter') {
+      app.letters.drawVR(this, x, B, font, CW);
     } else if (this.mode === 'notezoom') {
       this.drawNoteZoom(x, B, font);
     } else if (this.mode === 'shelf') {
