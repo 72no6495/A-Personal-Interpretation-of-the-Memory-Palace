@@ -13,6 +13,7 @@ import { CATALOG, MOUNT_NAMES, CATALOG_TABS, tabOf } from './furniture.js';
 import { TRACKS } from './music.js';
 import { BIRD_COLORS, BIRD_KINDS, BIRD_ROWS, BIRD_DEFAULT, BirdEditor, randomLook, hexOf } from './bird.js';
 import { TONES, TONE_KEYS } from './furniture.js';
+import { fmt as fmtTime } from './timer.js';
 import { drawPage, pageCount, isNoteType, NOTE_TONES, CASE_CAPACITY } from './notes.js';
 
 const VR_TOOLS = ['hand', 'pen', 'eraser', 'text', 'image', 'furniture'];
@@ -266,6 +267,8 @@ export class XRMode {
     this.followView(dt);
 
     if (this.grab) this.updateGrab();
+    // タイマーの残り時間は 0.25 秒ごとに描き直す
+    if (this.mode === 'timer' && performance.now() - (this._timerDraw || 0) > 250) { this._timerDraw = performance.now(); this.panelDirty = true; }
     // ツール：ホバーとドラッグ中の移動
     const owner = this.toolOwner;
     if (this.thinking) { /* 思考モード：ツールは使わない */ }
@@ -545,6 +548,35 @@ export class XRMode {
     if (left <= 0) m.visible = false;
   }
 
+  // ---------- エッグタイマー ----------
+  openTimer(f) {
+    if (this.thinking) this.exitThink(true);
+    this.mode = 'timer'; this.timerFurn = f; this.timerSec = f.state.lastSec || 180;
+    if (!this.panelOn) this.recenterPanel();
+    this.panelDirty = true;
+    sfx.open();
+  }
+  drawTimer(x, B, font) {
+    const f = this.timerFurn, T = this.app.timers;
+    if (!f || !this.app.world.furniture.has(f.id)) { this.mode = 'main'; return; }
+    x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 34px ${font}`; x.fillText('エッグタイマー', 36, 116);
+    if (f.state.timer) {
+      const rem = Math.max(0, Math.ceil(T.remaining(f) / 1000));
+      x.textAlign = 'center'; x.font = `500 80px ${font}`; x.fillText(`のこり ${fmtTime(rem)}`, CW / 2, 300);
+      B(36, 460, 470, 110, '止める', () => { T.stop(f); });
+      B(518, 460, 470, 110, 'セットし直す', () => { this.timerSec = rem || this.timerSec; T.stop(f, true); });
+    } else {
+      const sec = this.timerSec, m = Math.floor(sec / 60), s2 = sec % 60;
+      const set = v => { this.timerSec = Math.max(1, Math.min(99 * 60 + 59, v)); };
+      x.textAlign = 'center'; x.font = `500 84px ${font}`; x.fillText(`${m}分 ${String(s2).padStart(2, '0')}秒`, CW / 2, 230);
+      B(36, 160, 120, 90, '−分', () => set(sec - 60)); B(868, 160, 120, 90, '＋分', () => set(sec + 60));
+      B(36, 270, 120, 70, '−10秒', () => set(sec - 10), { small: true }); B(868, 270, 120, 70, '＋10秒', () => set(sec + 10), { small: true });
+      [30, 60, 180, 300, 600, 900].forEach((v, i) => B(36 + i * 160, 370, 148, 80, v < 60 ? `${v}秒` : `${v / 60}分`, () => set(v), { on: sec === v }));
+      B(36, 480, 952, 110, 'セット', () => { f.state.lastSec = this.timerSec; T.set(f, this.timerSec); this.mode = 'main'; }, { primary: true });
+    }
+    B(36, 650, 952, 80, '閉じる', () => { this.mode = 'main'; });
+  }
+
   // ---------- 高さ・角度の編集（家具を手でつかんで動かす） ----------
   startGrabEdit(o) {
     if (!o || o.kind !== 'furniture') return;
@@ -668,20 +700,23 @@ export class XRMode {
     const ed = this.birdEd;
     if (!ed || !this.app.world.furniture.has(ed.furn.id)) { this.mode = 'main'; return; }
     const look = ed.look, furn = ed.furn;
-    x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 32px ${font}`; x.fillText('水飲み鳥の見た目', 36, 110);
+    x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 30px ${font}`; x.fillText(look.name ? `${look.name}の見た目` : '水飲み鳥の見た目', 36, 108);
+    // 名前（パレットのキーボードで入力、10文字まで）
+    B(700, 76, 288, 50, look.name ? '名前を変える' : '名前をつける', () => this.openText(n => { ed.set('name', Array.from(n.trim()).slice(0, 10).join('')); this.mode = 'bird'; },
+      { initial: look.name || '', oneLine: true, max: 10, title: '水飲み鳥の名前', okLabel: '決定', onCancel: () => { this.mode = 'bird'; } }), { small: true });
     const rows = BIRD_ROWS.filter(([k]) => !(k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')));
-    const y0 = 140, rh = 60;
+    const y0 = 136, rh = 51;
     const all = [...rows, ['tone', '台', 'tone']];
     all.forEach(([k, label, type], i) => {
       const y = y0 + i * rh;
-      x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `400 24px ${font}`; x.fillText(label, 40, y + 26);
+      x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `400 22px ${font}`; x.fillText(label, 40, y + 22);
       const entries = type === 'color' ? Object.keys(BIRD_COLORS[k]) : type === 'kind' ? Object.keys(BIRD_KINDS[k]) : TONE_KEYS;
       const bw = type === 'kind' ? Math.min(150, Math.floor(830 / entries.length) - 8) : 72;
       entries.forEach((v, j) => {
         const on = (k === 'tone' ? furn.tone : look[k]) === v;
         const set = () => ed.set(k, v);
-        if (type === 'kind') B(170 + j * (bw + 8), y, bw, 52, BIRD_KINDS[k][v], set, { on, small: true });
-        else B(170 + j * 80, y, bw, 52, '', set, { on, color: type === 'tone' ? '#' + TONES[v].color.toString(16).padStart(6, '0') : hexOf(k, v) });
+        if (type === 'kind') B(170 + j * (bw + 8), y, bw, 44, BIRD_KINDS[k][v], set, { on, small: true });
+        else B(170 + j * 80, y, bw, 44, '', set, { on, color: type === 'tone' ? '#' + TONES[v].color.toString(16).padStart(6, '0') : hexOf(k, v) });
       });
     });
     B(36, 660, 300, 80, 'おまかせ', () => ed.setAll(randomLook(), TONE_KEYS[Math.floor(Math.random() * TONE_KEYS.length)]));
@@ -791,6 +826,8 @@ export class XRMode {
       }
     } else if (this.mode === 'bird') {
       this.drawBird(x, B, font);
+    } else if (this.mode === 'timer') {
+      this.drawTimer(x, B, font);
     } else if (this.mode === 'notezoom') {
       this.drawNoteZoom(x, B, font);
     } else if (this.mode === 'shelf') {

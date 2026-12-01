@@ -4,7 +4,7 @@
 //   wall:  Y が上、Z が壁から手前、原点は壁との接点
 //   ceiling: 原点は天井との接点、物体は -Y 方向へ下がる
 import * as THREE from './lib/three.module.min.js';
-import { birdLook, colorOf } from './bird.js';
+import { birdLook, colorOf, DRINKS, birdPeriod } from './bird.js';
 import { NOTE_KINDS, NOTE_TONES, NOTE_TONE_KEYS, CASE_CAPACITY, coverTexture, pageTexture, spineTexture } from './notes.js';
 
 export const TONES = {
@@ -670,23 +670,41 @@ const BUILDERS = {
       fl.add(sphere(0.0026, M(0xf2c94c), 0, 0, 0.0012, 10));
     }
     // セットのコップ：深くお辞儀したとき、くちばしの先がちょうどコップの中に入る位置
-    const cup = waterGlass(); cup.position.set(0, 0, 0.108); g.add(cup);
+    // セットのコップ：深くお辞儀したとき、くちばしの先がちょうど飲み物に入る位置
+    //   （くちばしの先は台の上 約 9.1cm・手前 10.9cm まで下がる。どのコップでも飲み物の表面を 9.6cm にそろえる）
+    const cup = birdCup(look.cup, look.drink); cup.position.set(0, 0, 0.108); g.add(cup);
+    // 名前のネームプレート：台を左へ少しのばし、コップに隠れないところに立てる
+    if (look.name) {
+      g.add(box(0.085, 0.008, 0.06, stand, -0.0875, 0.004, 0.02));
+      const plate = new THREE.Group(); plate.position.set(-0.088, 0.008, 0.044); plate.rotation.x = -0.5; g.add(plate);
+      plate.add(box(0.074, 0.02, 0.003, brass, 0, 0.01, 0));
+      const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.0165), new THREE.MeshLambertMaterial({ map: nameTexture(look.name) }));
+      tag.position.set(0, 0.01, 0.0016); plate.add(tag);
+    }
     g.userData.birdBody = body;
-    const off = Math.random() * 9;
-    const P = 9;
+    // 個体差：おじぎの平均の間隔と、揺れの速さは鳥ごとに違う。毎回の間隔も少しずつ不規則に変わる
+    const seed = Number.isFinite(props.seed) ? props.seed : 0.35;
+    const base = birdPeriod(seed), swayP = 1.05 + seed * 0.28;
+    const DRINK = 0.9, STAY = 0.6, RISE = 2.0; // 飲む・とどまる・起き上がる時間（秒）
+    let start = null, len = 0, counted = false;
+    const nextLen = () => Math.max(DRINK + STAY + RISE + 2.2, base * (0.82 + Math.random() * 0.4));
     return {
       group: g, surfaces: [],
       animate(time) {
-        const u = (time + off) % P;
+        if (start === null) { len = nextLen(); start = time - Math.random() * len; counted = true; }
+        while (time - start >= len) { start += len; len = nextLen(); counted = false; }
+        const u = time - start, L = len - DRINK - STAY - RISE; // L：だんだん深く揺れていく時間
         let a;
         // なめらかに動くよう、つなぎ目で角度も速さも急に変わらない曲線にしている
         const smooth = k => k * k * (3 - 2 * k);
-        const lean = u0 => 0.55 * smooth(u0 / 5.5) + Math.sin(u0 * 2 * Math.PI / 1.15) * (0.1 + 0.05 * u0 / 5.5) * Math.min(1, u0 / 1.2);
-        if (u < 5.5) a = lean(u);                                                     // だんだん深く揺れる
-        else if (u < 6.4) { const a0 = lean(5.5); a = a0 + (1.38 - a0) * smooth((u - 5.5) / 0.9); } // 水を飲む
-        else if (u < 7.0) a = 1.38 + Math.sin((u - 6.4) / 0.6 * Math.PI) * 0.015;     // 少しとどまる
-        else { // 起き上がって揺れながら止まる（動き出しの速さが 0 になるようにした減衰振動）
-          const tau = u - 7.0, z = 2.3, w = 4.6;
+        const lean = u0 => 0.55 * smooth(u0 / L) + Math.sin(u0 * 2 * Math.PI / swayP) * (0.1 + 0.05 * u0 / L) * Math.min(1, u0 / 1.2);
+        if (u < L) a = lean(u);                                                              // だんだん深く揺れる
+        else if (u < L + DRINK) { const a0 = lean(L); a = a0 + (1.38 - a0) * smooth((u - L) / DRINK); } // 水を飲む
+        else if (u < L + DRINK + STAY) {                                                     // 少しとどまる（飲んでいる）
+          a = 1.38 + Math.sin((u - L - DRINK) / STAY * Math.PI) * 0.015;
+          if (!counted) { counted = true; props.drinks = (props.drinks || 0) + 1; } // 飲んだ回数を数える
+        } else { // 起き上がって揺れながら止まる（動き出しの速さが 0 になるようにした減衰振動）
+          const tau = u - L - DRINK - STAY, z = 2.3, w = 4.6;
           a = 1.38 * Math.exp(-z * tau) * (Math.cos(w * tau) + (z / w) * Math.sin(w * tau)) * (1 - smooth(Math.max(0, tau - 1.6) / 0.4));
         }
         body.rotation.x = a;
@@ -694,6 +712,34 @@ const BUILDERS = {
     };
   },
   glass() { return { group: group(waterGlass()), surfaces: [] }; },
+
+  // エッグタイマー：上のふたが目盛りつきのダイヤル（残り時間に合わせて回る）。鳴っているあいだは震える
+  eggtimer(t, props = {}) {
+    const g = group(), white = M(0xf7f5ef), cap = M(t);
+    const prof = (y0, y1) => { const pts = []; for (let k = 0; k <= 16; k++) { const y = y0 + (y1 - y0) * k / 16, v = y / 0.078; pts.push([Math.max(0.0005, 0.036 * Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.45) / 0.55, 2))) * (v < 0.45 ? 1 : 0.93)), y]); } return pts; };
+    const body = new THREE.Group(); g.add(body);
+    const low = lathe2(prof(0.0, 0.04), white); body.add(low);
+    body.add(box(0.003, 0.006, 0.004, M(0xd0453c), 0, 0.037, 0.0345)); // 印（三角の代わりの赤い目印）
+    const dial = new THREE.Group(); dial.position.y = 0.04; body.add(dial);
+    const top = lathe2(prof(0.04, 0.078).map(([r, y]) => [r, y - 0.04]), cap); dial.add(top);
+    // 目盛り（60分で1周）
+    for (let k = 0; k < 12; k++) {
+      const a = k / 12 * Math.PI * 2;
+      const tk = box(0.0012, k % 3 ? 0.004 : 0.007, 0.0012, M(0x2b2b2e), Math.sin(a) * 0.0332, 0.0065, Math.cos(a) * 0.0332);
+      tk.rotation.y = a; dial.add(tk);
+    }
+    dial.add(cyl(0.004, 0.006, 0.006, M(0x2b2b2e), 0, 0.039, 0, 12)); // つまみ
+    return {
+      group: g, surfaces: [],
+      animate(time) {
+        const tm = props.timer;
+        const rem = tm ? Math.max(0, tm.endsAt - Date.now()) / 1000 : 0;
+        dial.rotation.y = -rem / 3600 * Math.PI * 2;
+        if (props.ringing) { body.rotation.z = Math.sin(time * 55) * 0.06; body.position.x = Math.sin(time * 47) * 0.0012; }
+        else if (body.rotation.z) { body.rotation.z = 0; body.position.x = 0; }
+      },
+    };
+  },
 
   // ---------- 機能のある小物・壁の物 ----------
   monitor(t) {
@@ -832,6 +878,67 @@ export function currentMonth(offset = 0, from = null) {
 }
 
 // 水の入ったガラスのコップ
+// 水飲み鳥のコップ。飲み物の表面はどれも同じ高さ（LIQ）にして、くちばしがきちんと入るようにする
+const LIQ = 0.096;
+function lathe2(pts, mat, seg = 40) { const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg), mat); return m; }
+function birdCup(kind = 'glass', drink = 'water') {
+  const [dc, da] = DRINKS[drink] || DRINKS.water;
+  const liq = M(dc, { transparent: da < 1, opacity: da, depthWrite: da >= 0.95 });
+  const g = new THREE.Group();
+  const glassy = m => { m.renderOrder = 2; return m; };
+  const ceramic = c => M(c, { side: THREE.DoubleSide });
+  const liquidCyl = (r0, r1, y0 = 0.006) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, LIQ - y0, 32), liq); m.position.y = (LIQ + y0) / 2; m.renderOrder = 1; return m; };
+  if (kind === 'mug') {
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.035, 0.105, 36, 1, true), ceramic(0xf3f1ec)), cyl(0.035, 0.035, 0.006, M(0xf3f1ec), 0, 0.003, 0, 32));
+    g.children[0].position.y = 0.0525;
+    const h = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0055, 10, 24, Math.PI), M(0xf3f1ec)); h.rotation.z = -Math.PI / 2; h.position.set(0.036, 0.056, 0); g.add(h);
+    g.add(liquidCyl(0.034, 0.0355));
+  } else if (kind === 'yunomi') {
+    g.add(lathe2([[0.026, 0], [0.03, 0.004], [0.031, 0.006], [0.0335, 0.06], [0.0345, 0.104], [0.0325, 0.104]], ceramic(0x6f8f6a)));
+    g.add(cyl(0.03, 0.03, 0.006, M(0x6f8f6a), 0, 0.003, 0, 28));
+    g.add(liquidCyl(0.029, 0.032));
+  } else if (kind === 'beaker') {
+    g.add(glassy(new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.112, 32, 1, true), glassMaterial()))); g.children[0].position.y = 0.056;
+    g.add(glassy(cyl(0.034, 0.034, 0.004, glassMaterial(), 0, 0.002, 0, 32)));
+    for (const y of [0.03, 0.05, 0.07]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.0342, 0.0006, 4, 16, 0.9), M(0x4a6a8a)); r.rotation.x = Math.PI / 2; r.rotation.z = Math.PI / 2 - 0.45; r.position.y = y; g.add(r); }
+    g.add(liquidCyl(0.032, 0.032, 0.004));
+  } else if (kind === 'jar') {
+    g.add(glassy(lathe2([[0, 0], [0.034, 0], [0.036, 0.01], [0.036, 0.074], [0.024, 0.088], [0.021, 0.106], [0.024, 0.112]], glassMaterial())));
+    const body = lathe2([[0, 0.006], [0.033, 0.006], [0.0335, 0.012], [0.0335, 0.074], [0.022, 0.087], [0.0195, LIQ], [0, LIQ]], liq); body.renderOrder = 1; g.add(body);
+  } else if (kind === 'wine') {
+    g.add(glassy(cyl(0.03, 0.03, 0.003, glassMaterial(), 0, 0.0015, 0, 32)));
+    g.add(glassy(cyl(0.004, 0.005, 0.043, glassMaterial(), 0, 0.024, 0, 12)));
+    g.add(glassy(lathe2([[0.004, 0.045], [0.02, 0.05], [0.034, 0.064], [0.038, 0.084], [0.036, 0.104], [0.033, 0.116]], glassMaterial())));
+    const bowl = lathe2([[0, 0.047], [0.019, 0.052], [0.0315, 0.065], [0.0355, 0.084], [0.0345, LIQ], [0, LIQ]], liq); bowl.renderOrder = 1; g.add(bowl);
+  } else {
+    const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.03, 0.11, 32, 1, true), glassMaterial());
+    outer.position.y = 0.055; outer.renderOrder = 2; g.add(outer);
+    const bottom = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.008, 32), glassMaterial()); bottom.position.y = 0.004; bottom.renderOrder = 2; g.add(bottom);
+    g.add(liquidCyl(0.0295, 0.0345, 0.008));
+  }
+  // ソーダの泡
+  if (drink === 'soda') for (let i = 0; i < 9; i++) { const b = sphere(0.0012 + Math.random() * 0.0012, M(0xffffff, { transparent: true, opacity: 0.8 }), (Math.random() - 0.5) * 0.04, 0.015 + Math.random() * 0.075, (Math.random() - 0.5) * 0.04, 6); b.renderOrder = 1; g.add(b); }
+  return g;
+}
+
+// ネームプレートの文字
+const nameTexCache = new Map();
+function nameTexture(name) {
+  if (nameTexCache.has(name)) return nameTexCache.get(name);
+  const c = document.createElement('canvas'); c.width = 512; c.height = 120;
+  const x = c.getContext('2d');
+  x.fillStyle = '#f6efd8'; x.fillRect(0, 0, 512, 120);
+  x.strokeStyle = 'rgba(120,90,30,0.4)'; x.lineWidth = 6; x.strokeRect(6, 6, 500, 108);
+  x.fillStyle = '#3a2f1c'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  let fs = 74; x.font = `600 ${fs}px "Shippori Mincho", "Hiragino Mincho ProN", serif`;
+  while (fs > 30 && x.measureText(name).width > 470) { fs -= 4; x.font = `600 ${fs}px "Shippori Mincho", "Hiragino Mincho ProN", serif`; }
+  x.fillText(name, 256, 63);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  if (nameTexCache.size > 60) nameTexCache.clear();
+  nameTexCache.set(name, tex);
+  return tex;
+}
+
 function waterGlass() {
   const g = new THREE.Group();
   const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.03, 0.11, 32, 1, true), glassMaterial());
@@ -1081,6 +1188,7 @@ export const CATALOG = [
   { id: 'key', name: '鍵', mount: 'small', tone: 'oak' },
   { id: 'photostand', name: 'フォトスタンド', mount: 'small', tone: 'oak', note: '描ける・写真' },
   { id: 'desklamp', name: 'デスクランプ', mount: 'small', tone: 'white', note: 'タップで点灯・消灯' },
+  { id: 'eggtimer', name: 'エッグタイマー', mount: 'small', tone: 'mustard', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], note: 'タップでタイマーをセット' },
   { id: 'clockS', name: '置き時計', mount: 'small', tone: 'walnut' },
 ];
 export const CATALOG_BY_ID = Object.fromEntries(CATALOG.map(c => [c.id, c]));

@@ -130,6 +130,7 @@ export class Palace {
     };
     if (!furn.state.open) furn.state.open = {};
     if (type === 'calendar' && !furn.state.month) furn.state.month = currentMonth();
+    if (type === 'drinkingbird' && !Number.isFinite(furn.state.seed)) furn.state.seed = Math.random(); // 個体差のもと
     furn.root.userData.object = furn;
     this._buildFurnitureModel(furn, true);
     this.furniture.set(furn.id, furn);
@@ -439,6 +440,8 @@ export class Palace {
   update(dt, time) {
     for (const f of this.furniture.values()) {
       if (f.animate) f.animate(time, dt);
+      // 水飲み鳥が飲んだ回数が増えたら、保存の対象にする
+      if (f.type === 'drinkingbird' && f.state.drinks !== f._savedDrinks) { f._savedDrinks = f.state.drinks; this.dirty = true; }
       for (const [n, part] of Object.entries(f.parts || {})) {
         const target = f.state.open[n] || 0, k = f.openK[n];
         if (k !== target) {

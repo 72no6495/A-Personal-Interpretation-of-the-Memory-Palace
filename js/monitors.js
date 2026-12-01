@@ -3,6 +3,7 @@ import * as THREE from './lib/three.module.min.js';
 import { TRACKS } from './music.js';
 import { buses } from './audio.js';
 import { MOUNT_NAMES } from './furniture.js';
+import { birdLook, colorOf, birdPeriod, SIP_ML, BIRD_KINDS } from './bird.js';
 
 export const MONITOR_TYPES = new Set(['monitor', 'wallmonitor', 'wallmonitorL']);
 export const PAGES = [
@@ -12,8 +13,10 @@ export const PAGES = [
   { id: 'drawing', name: '描画' },
   { id: 'clock', name: '時計' },
   { id: 'wave', name: '波形' },
+  { id: 'birds', name: '水飲み鳥' },
 ];
-const CYCLE = ['overview', 'furniture', 'drawing', 'clock', 'wave'];
+const CYCLE = ['overview', 'furniture', 'drawing', 'clock', 'wave', 'birds'];
+const BIRD_PER_PAGE = 5, BIRD_PAGE_SEC = 6;
 const WAVE_FPS = 30;
 const AUTO_SEC = 9;
 const ROOM_LABELS = { floor: '床', ceiling: '天井', wall_n: '正面の壁', wall_s: 'ドアの壁', wall_w: '左の壁', wall_e: '右の壁' };
@@ -36,7 +39,22 @@ export class Monitors {
   pageOf(f) {
     const p = f.state.monitorPage || 'auto';
     if (p !== 'auto') return p;
-    return CYCLE[Math.floor(this.t / AUTO_SEC + (f.state.autoOffset || 0)) % CYCLE.length];
+    // 自動：水飲み鳥のページは、全員の順位が見られるだけの時間を取る（鳥がいなければとばす）
+    const n = this.birds().length;
+    const list = CYCLE.filter(c => c !== 'birds' || n > 0);
+    const dur = c => c === 'birds' ? Math.max(AUTO_SEC, Math.ceil(n / BIRD_PER_PAGE) * BIRD_PAGE_SEC) : AUTO_SEC;
+    const total = list.reduce((a, c) => a + dur(c), 0);
+    let tt = (this.t + (f.state.autoOffset || 0) * AUTO_SEC) % total;
+    for (const c of list) { if (tt < dur(c)) { this.autoLocal = tt; return c; } tt -= dur(c); }
+    return list[0];
+  }
+  // 水飲み鳥（飲んだ量の多い順）。名前がなければ置いた順に番号
+  birds() {
+    const w = this.app.world;
+    if (!w) return [];
+    const all = [...w.furniture.values()].filter(f => f.type === 'drinkingbird');
+    return all.map((f, i) => ({ f, i, look: birdLook(f.state), name: (f.state.bird && f.state.bird.name) || `水飲み鳥 ${i + 1}`, drinks: f.state.drinks || 0 }))
+      .sort((a, b) => b.drinks - a.drinks || a.i - b.i);
   }
   setPage(f, page) { f.state.monitorPage = page; this.app.markDirty(); this.drawAll(true); }
   next(f) {
@@ -161,7 +179,7 @@ export class Monitors {
     const page = this.pageOf(f);
     x.textBaseline = 'middle';
     // ヘッダー
-    const title = { overview: '概要', furniture: '家具', drawing: '描画', clock: '時計', wave: '波形' }[page];
+    const title = { overview: '概要', furniture: '家具', drawing: '描画', clock: '時計', wave: '波形', birds: '水飲み鳥' }[page];
     text(x, st.name, 4 * u, 6 * u, 3.2 * u, C.text, 500, 'left', 60 * u);
     text(x, title, W - 4 * u, 6 * u, 2.6 * u, C.sub, 400, 'right');
     CYCLE.forEach((p, i) => { x.fillStyle = p === page ? C.accent : C.line; x.beginPath(); x.arc(W - 4 * u - (CYCLE.length - 1 - i) * 2.2 * u, 10 * u, 0.6 * u, 0, Math.PI * 2); x.fill(); });
@@ -171,8 +189,53 @@ export class Monitors {
     else if (page === 'furniture') this.furniturePage(x, st, u, W, top, bottom);
     else if (page === 'drawing') this.drawingPage(x, st, u, W, top, bottom);
     else if (page === 'wave') this.wavePage(x, st, u, W, top, bottom);
+    else if (page === 'birds') this.birdsPage(x, f, u, W, top, bottom);
     else this.clockPage(x, st, u, W, H, top, bottom);
     scr.tex.needsUpdate = true;
+  }
+
+  // ---------- 水飲み鳥：どれだけ水を飲んだか ----------
+  birdsPage(x, f, u, W, top, bottom) {
+    const list = this.birds();
+    if (!list.length) { text(x, '水飲み鳥がいません（家具の「小物」から置けます）', W / 2, (top + bottom) / 2, 2.8 * u, C.sub, 400, 'center'); return; }
+    const total = list.reduce((a, b) => a + b.drinks, 0);
+    if (list.length === 1) {
+      // 1羽だけ：大きく（画面の高さに合わせて並べる）
+      const b = list[0], H = bottom - top, cx = W * 0.22, cy = top + H * 0.52;
+      birdIcon(x, b.look, cx, cy, Math.min(13 * u, H * 0.28));
+      const lx = W * 0.42, mw = W - lx - 4 * u, Y = k => top + H * k;
+      text(x, b.name, lx, Y(0.1), Math.min(5 * u, H * 0.11), C.text, 500, 'left', mw);
+      text(x, '飲んだ回数', lx, Y(0.27), 2.2 * u, C.sub, 400, 'left');
+      text(x, `${b.drinks.toLocaleString()} 回`, lx, Y(0.39), Math.min(6.5 * u, H * 0.14), C.accent, 500, 'left', mw);
+      text(x, '飲んだ量', lx, Y(0.54), 2.2 * u, C.sub, 400, 'left');
+      text(x, fmtMl(b.drinks * SIP_ML), lx, Y(0.65), Math.min(4.4 * u, H * 0.1), C.text, 500, 'left', mw);
+      const per = birdPeriod(b.f.state.seed).toFixed(1);
+      text(x, `ペース：だいたい ${per} 秒に1回（毎回すこしずつ変わる）`, lx, Y(0.83), 2.1 * u, C.sub, 400, 'left', mw);
+      text(x, `コップ：${BIRD_KINDS.cup[b.look.cup]} ・ 中身：${BIRD_KINDS.drink[b.look.drink]}`, lx, Y(0.94), 2.1 * u, C.sub, 400, 'left', mw);
+      return;
+    }
+    // 複数：飲んだ量の順位をグラフに。5羽ずつ、上位から順に画面が切り替わる
+    const pages = Math.ceil(list.length / BIRD_PER_PAGE);
+    const local = (f.state.monitorPage || 'auto') === 'auto' ? (this.autoLocal || 0) : this.t;
+    const pg = Math.floor(local / BIRD_PAGE_SEC) % pages;
+    const rows = list.slice(pg * BIRD_PER_PAGE, pg * BIRD_PER_PAGE + BIRD_PER_PAGE);
+    const max = Math.max(1, list[0].drinks);
+    const rowH = (bottom - top - 7 * u) / BIRD_PER_PAGE;
+    text(x, `飲んだ量のランキング（全 ${list.length} 羽・合計 ${fmtMl(total * SIP_ML)}）`, 4 * u, top + 2 * u, 2.2 * u, C.sub, 400, 'left', W * 0.7);
+    if (pages > 1) text(x, `${pg * BIRD_PER_PAGE + 1}〜${pg * BIRD_PER_PAGE + rows.length} 位`, W - 4 * u, top + 2 * u, 2.2 * u, C.sub, 400, 'right');
+    rows.forEach((b, k) => {
+      const rank = pg * BIRD_PER_PAGE + k + 1, y = top + 6 * u + k * rowH + rowH / 2;
+      text(x, String(rank), 5.5 * u, y, 3 * u, rank === 1 ? C.warm : C.accent, 500, 'center');
+      birdIcon(x, b.look, 11 * u, y, Math.min(rowH * 0.38, 3.2 * u));
+      text(x, b.name, 16 * u, y, 2.6 * u, C.text, 400, 'left', 22 * u);
+      const bx = 40 * u, bw = W - 62 * u;
+      x.fillStyle = C.panel; rr(x, bx, y - 1.5 * u, bw, 3 * u, 1.5 * u); x.fill();
+      if (b.drinks > 0) { x.fillStyle = rank === 1 ? C.warm : C.accent; rr(x, bx, y - 1.5 * u, Math.max(3 * u, bw * b.drinks / max), 3 * u, 1.5 * u); x.fill(); }
+      text(x, `${b.drinks}回`, W - 13 * u, y, 2.4 * u, C.text, 500, 'right');
+      text(x, fmtMl(b.drinks * SIP_ML), W - 4 * u, y, 2 * u, C.sub, 400, 'right');
+    });
+    // ページの点
+    if (pages > 1) for (let i = 0; i < pages; i++) { x.fillStyle = i === pg ? C.text : C.line; x.beginPath(); x.arc(W / 2 + (i - (pages - 1) / 2) * 2.2 * u, bottom - 1 * u, 0.6 * u, 0, Math.PI * 2); x.fill(); }
   }
 
   overview(x, st, u, W, top, bottom) {
@@ -308,4 +371,37 @@ function fmtDuration(ms) {
   if (m < 1) return '1分未満';
   if (m < 60) return `${m}分`;
   return `${Math.floor(m / 60)}時間${m % 60}分`;
+}
+
+function fmtMl(ml) { return ml >= 1000 ? (ml / 1000).toFixed(2) + ' L' : Math.round(ml) + ' mL'; }
+
+// 水飲み鳥の顔のアイコン（頭・くちばし・目・帽子）
+function birdIcon(x, look, cx, cy, r) {
+  const hex = c => '#' + c.toString(16).padStart(6, '0');
+  x.save();
+  // 帽子
+  if (look.hat !== 'none') {
+    // 黒い帽子は画面の暗い背景に溶けるので、少し明るくする
+    x.fillStyle = look.hat === 'crown' ? '#e2b33a' : look.hat === 'straw' ? '#e3c77a' : look.hatColor === 'black' ? '#4a4e58' : look.hatColor === 'navy' ? '#43547a' : hex(colorOf('hatColor', look.hatColor));
+    if (look.hat === 'top') { x.fillRect(cx - r * 1.05, cy - r * 0.92, r * 2.1, r * 0.16); x.fillRect(cx - r * 0.62, cy - r * 1.75, r * 1.24, r * 0.86); }
+    else if (look.hat === 'straw') { x.fillRect(cx - r * 1.35, cy - r * 0.9, r * 2.7, r * 0.14); x.fillRect(cx - r * 0.62, cy - r * 1.35, r * 1.24, r * 0.48); }
+    else if (look.hat === 'crown') { x.beginPath(); x.moveTo(cx - r * 0.6, cy - r * 0.85); for (let k = 0; k <= 4; k++) { x.lineTo(cx - r * 0.6 + k * r * 0.3, cy - r * (k % 2 ? 1.15 : 1.5)); } x.lineTo(cx + r * 0.6, cy - r * 0.85); x.fill(); }
+    else { x.beginPath(); x.ellipse(cx, cy - r * 0.78, r * 0.95, r * 0.42, 0, Math.PI, 0); x.fill(); }
+  }
+  // 頭（黒い頭は輪郭を薄く描く）
+  x.fillStyle = hex(colorOf('head', look.head)); x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+  if (look.head === 'black') { x.strokeStyle = 'rgba(255,255,255,0.25)'; x.lineWidth = Math.max(1, r * 0.06); x.stroke(); }
+  // 目
+  for (const sx of [-1, 1]) {
+    const ex = cx + sx * r * 0.42, ey = cy - r * 0.15;
+    if (look.eyes === 'shades') { x.fillStyle = '#18181a'; x.beginPath(); x.arc(ex, ey, r * 0.3, 0, Math.PI * 2); x.fill(); continue; }
+    if (look.eyes === 'smile') { x.strokeStyle = '#1e1e20'; x.lineWidth = r * 0.09; x.beginPath(); x.arc(ex, ey + r * 0.06, r * 0.18, Math.PI * 1.1, Math.PI * 1.9); x.stroke(); continue; }
+    if (look.eyes !== 'dot') { x.fillStyle = '#fff'; x.beginPath(); x.arc(ex, ey, r * 0.3, 0, Math.PI * 2); x.fill(); }
+    x.fillStyle = '#1e1e20'; x.beginPath(); x.arc(ex, ey + (look.eyes === 'sleepy' ? r * 0.08 : 0), r * (look.eyes === 'dot' ? 0.12 : 0.15), 0, Math.PI * 2); x.fill();
+    if (look.eyes === 'sleepy') { x.fillStyle = hex(colorOf('head', look.head)); x.fillRect(ex - r * 0.32, ey - r * 0.32, r * 0.64, r * 0.3); }
+  }
+  // くちばし
+  x.fillStyle = hex(colorOf('beak', look.beak));
+  x.beginPath(); x.moveTo(cx - r * 0.2, cy + r * 0.22); x.lineTo(cx + r * 0.2, cy + r * 0.22); x.lineTo(cx, cy + r * 0.72); x.closePath(); x.fill();
+  x.restore();
 }

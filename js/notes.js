@@ -207,7 +207,7 @@ export class NotesUI {
   refreshAll() {
     const w = this.world;
     if (!w) return;
-    for (const f of w.furniture.values()) if (isNoteType(f.type) || isNoteCase(f.type)) w.rebuild(f);
+    for (const f of w.furniture.values()) if (isNoteType(f.type) || isNoteCase(f.type) || (f.type === 'drinkingbird' && f.state.bird && f.state.bird.name)) w.rebuild(f);
   }
 
   isNoteThing(obj) { return !!obj && obj.kind === 'furniture' && ((isNoteType(obj.type) && !obj.state.legacy) || isNoteCase(obj.type)); }

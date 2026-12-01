@@ -794,9 +794,19 @@ export class UI {
     sfx.open();
     this.openModal((box, close) => {
       box.innerHTML = `<div class="note-head"><h3>水飲み鳥の見た目</h3><button class="icon-btn note-x" aria-label="閉じる">✕</button></div>
-        <div class="bird-preview"><img alt=""></div><div class="bird-rows"></div>
+        <div class="bird-preview"><img alt=""></div>
+        <label class="bird-name">名前<input type="text" maxlength="10" placeholder="名前をつける（10文字まで）"></label>
+        <div class="bird-rows"></div>
         <div class="row"><button class="btn" data-a="random">おまかせ</button><button class="btn" data-a="reset">最初の見た目</button><button class="btn primary" data-a="ok">決定</button></div>`;
       const img = box.querySelector('img'), rows = box.querySelector('.bird-rows');
+      // 名前：台の手前のネームプレートに書かれる（最大10文字）
+      const nameIn = box.querySelector('.bird-name input');
+      nameIn.value = ed.look.name || '';
+      let nameT = null;
+      nameIn.addEventListener('input', () => {
+        clearTimeout(nameT);
+        nameT = setTimeout(() => { ed.set('name', Array.from(nameIn.value.trim()).slice(0, 10).join('')); preview(); }, 350);
+      });
       const preview = () => { img.src = this.app.renderThumb('drinkingbird', { tone: furn.tone, props: furn.state, size: 360, fit: 0.6, dir: new THREE.Vector3(0.55, 0.2, 1) }); };
       const render = () => {
         rows.innerHTML = '';
@@ -824,11 +834,13 @@ export class UI {
         }
         row('台', TONE_KEYS.map(k => pickBtn('tone', k, furn.tone === k, '', TONES[k].name, '#' + TONES[k].color.toString(16).padStart(6, '0'))));
       };
-      const done = () => { ed.finish(); this.onSelectionChange(furn); close(); };
+      const done = () => { clearTimeout(nameT); const n = Array.from(nameIn.value.trim()).slice(0, 10).join(''); if (n !== ed.look.name) ed.set('name', n); ed.finish(); this.onSelectionChange(furn); close(); };
       box.querySelector('.note-x').onclick = () => { sfx.click(); done(); };
       box.querySelector('[data-a=ok]').onclick = () => { sfx.click(); done(); };
       box.querySelector('[data-a=random]').onclick = () => { sfx.color(); ed.setAll(randomLook(), TONE_KEYS[Math.floor(Math.random() * TONE_KEYS.length)]); render(); preview(); };
       box.querySelector('[data-a=reset]').onclick = () => { sfx.click(); ed.setAll({ ...BIRD_DEFAULT }, 'oak'); render(); preview(); };
+      // 名前が決まっていない鳥のタイトル
+      box.querySelector('h3').textContent = ed.look.name ? `${ed.look.name}の見た目` : '水飲み鳥の見た目';
       render(); preview();
     }, { className: 'note-modal bird-modal', onClose: () => ed.finish() });
   }

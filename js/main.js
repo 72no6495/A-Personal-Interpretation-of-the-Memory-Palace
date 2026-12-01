@@ -11,6 +11,7 @@ import { PhotoMode } from './photo.js';
 import { XRMode } from './xr.js';
 import { MusicManager, TRACKS } from './music.js';
 import { NotesUI } from './notes.js';
+import { EggTimers } from './timer.js';
 import { TitleLogo } from './logo.js';
 import { Monitors } from './monitors.js';
 import { applyVolumes } from './audio.js';
@@ -42,10 +43,12 @@ class App {
     this.xr = new XRMode(this);
     this.music = new MusicManager(this);
     this.notes = new NotesUI(this);
+    this.timers = new EggTimers(this);
     this.monitors = new Monitors(this);
     this.history.onChange = () => this.ui.updateUndo();
 
     this.logo = new TitleLogo(document.getElementById('title-logo'));
+    this.pickTitleBird();
     this.titleWorld = new Palace(this.renderer, { ppm: 24, name: 'title' });
     this.time = 0;
     this.clock = new THREE.Clock();
@@ -99,6 +102,7 @@ class App {
       this.photo.updateCamera(dt, this.time);
       this.music.update();
       this.monitors.update(dt);
+      this.timers.update();
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
       this.renderer.render(this.world.scene, this.camera);
       this.photo.afterRender();
@@ -394,6 +398,16 @@ class App {
   onModalsClosed() {
     if (this.inGame && !this.exiting && !isTouchDevice && this.input.mode === 'lock' && !this.ui.overlay) this.input.requestLock();
     this.ui.refreshLockHint();
+  }
+
+  // タイトル画面のロゴ：どこかの宮殿に名前のついた水飲み鳥がいれば、その中から1羽を選んで表示する
+  async pickTitleBird() {
+    try {
+      const metas = await this.listPalaces();
+      const all = [];
+      for (const m of metas) all.push(...await store.birdsOf(m));
+      if (all.length) this.logo.setBird(all[Math.floor(Math.random() * all.length)]);
+    } catch (e) { console.warn(e); }
   }
 
   // ---------- 宮殿の外に出てしまったとき ----------

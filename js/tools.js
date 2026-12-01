@@ -793,6 +793,8 @@ class HandTool {
     const was = obj && obj === this.tools.selected;
     if (obj && this.tools.isSelected(obj) && obj !== this.tools.selected) this.tools.makePrimary(obj);
     else if (obj !== this.tools.selected) { this.tools.setSelected(obj); if (obj && !part && !this.app.notes.isNoteThing(obj)) sfx.pick(); }
+    // エッグタイマーは時間を決める（鳴っていれば止める）
+    if (this.app.timers.handleTap(obj)) return;
     // ノートは開いて読む、本棚は中のノートを選ぶ
     if (this.app.notes.handleTap(obj, part)) return;
     if (part && part !== 'light') this.togglePart(obj, part);
@@ -855,6 +857,7 @@ class HandTool {
     if (!d.moved) {
       // 選択中のモニターをもう一度クリック → 次の画面
       if (d.was && this.app.monitors.isMonitor(d.obj) && d.part !== 'music') { this.app.monitors.next(d.obj); sfx.click(); return; }
+      if (this.app.timers.handleTap(d.obj)) return;
       if (this.app.notes.handleTap(d.obj, d.part)) return;
       if (d.part) this.togglePart(d.obj, d.part);
       return;
@@ -871,6 +874,13 @@ class HandTool {
 }
 
 // ------------------------------------------------------------
+// 複製するときの状態：曲は流さず、水飲み鳥・タイマーは新しい個体として始める
+function copyState(st) {
+  const c = JSON.parse(JSON.stringify({ ...st, track: null }));
+  delete c.seed; delete c.drinks; delete c.timer;
+  return c;
+}
+
 export class Tools {
   constructor(app) {
     this.app = app;
@@ -1237,7 +1247,7 @@ export class Tools {
     } else {
       const draws = {};
       for (const [n, sf] of Object.entries(o.surfaces)) if (sf.hasContent) draws[n] = sf.canvas.toDataURL();
-      this.clipboard = { kind: 'furniture', type: o.type, tone: o.tone, rot: o.rot, scale: o.scale, state: JSON.parse(JSON.stringify({ ...o.state, track: null })), draws };
+      this.clipboard = { kind: 'furniture', type: o.type, tone: o.tone, rot: o.rot, scale: o.scale, state: copyState(o.state), draws };
     }
     sfx.pick();
     this.app.ui.toast('コピーしました。Ctrl+V で照準（カーソル）の場所に貼り付けます', 2000);
@@ -1287,7 +1297,7 @@ export class Tools {
         if (o.group) c.group = newGroup(o.group);
         surfMap.set(o.surface.key, c.surface);
       } else {
-        const state = JSON.parse(JSON.stringify({ ...o.state, track: null }));
+        const state = copyState(o.state);
         if (state.group) state.group = newGroup(state.group);
         c = w.addFurniture({ type: o.type, tone: o.tone, host, x: o.x + dx, y: o.y + dy, rot: o.rot, scale: o.scale, state });
         for (const [n, sf] of Object.entries(o.surfaces)) {
@@ -1325,7 +1335,7 @@ export class Tools {
     if (o.kind === 'image') {
       copy = await w.addImage({ isText: o.isText, isSticky: o.isSticky, src: o.src, host: o.host, x: o.x + dx, y: o.y + dy, rot: o.rot, w: o.w, h: o.h, scale: o.scale, draw: o.surface.hasContent ? o.surface.canvas.toDataURL() : null });
     } else {
-      copy = w.addFurniture({ type: o.type, tone: o.tone, host: o.host, x: o.x + dx, y: o.y + dy, rot: o.rot, scale: o.scale, state: { ...o.state, track: null } });
+      copy = w.addFurniture({ type: o.type, tone: o.tone, host: o.host, x: o.x + dx, y: o.y + dy, rot: o.rot, scale: o.scale, state: copyState(o.state) });
       for (const [n, s] of Object.entries(o.surfaces)) {
         if (s.hasContent && copy.surfaces[n]) { copy.surfaces[n].ctx.drawImage(s.canvas, 0, 0); copy.surfaces[n].markDrawn(); }
       }
