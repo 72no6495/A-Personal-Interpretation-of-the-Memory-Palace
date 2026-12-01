@@ -130,6 +130,7 @@ export class Palace {
     };
     if (!furn.state.open) furn.state.open = {};
     if (type === 'calendar' && !furn.state.month) furn.state.month = currentMonth();
+    if (type === 'drinkingbird' && !Number.isFinite(furn.state.seed)) furn.state.seed = Math.random(); // 個体差のもと
     furn.root.userData.object = furn;
     this._buildFurnitureModel(furn, true);
     this.furniture.set(furn.id, furn);
@@ -439,6 +440,8 @@ export class Palace {
   update(dt, time) {
     for (const f of this.furniture.values()) {
       if (f.animate) f.animate(time, dt);
+      // 水飲み鳥が飲んだ回数が増えたら、保存の対象にする
+      if (f.type === 'drinkingbird' && f.state.drinks !== f._savedDrinks) { f._savedDrinks = f.state.drinks; this.dirty = true; }
       for (const [n, part] of Object.entries(f.parts || {})) {
         const target = f.state.open[n] || 0, k = f.openK[n];
         if (k !== target) {
@@ -475,7 +478,12 @@ export class Palace {
     return {
       version: 1, id: this.id, name: this.name, created: this.created, updated: Date.now(), ppm: this.ppm,
       player: player || null, stats: { ...this.stats, timeMs: Math.round(this.stats.timeMs) }, surfaces, furniture, images,
-      air: [...this.airStrokes.values()].map(a => ({ ...a.data, points: a.data.points.map(v => Math.round(v * 1000) / 1000) })),
+      air: [...this.airStrokes.values()].map(a => {
+        const r3 = v => Math.round(v * 1000) / 1000, o = { ...a.data };
+        if (o.points) o.points = o.points.map(r3);
+        if (o.lines) o.lines = o.lines.map(L => L.map(r3));
+        return o;
+      }),
     };
   }
 
@@ -530,22 +538,37 @@ function easeOut(t) { return 1 - Math.pow(1 - t, 2); }
 function r4(v) { return Math.round(v * 10000) / 10000; }
 
 // 空中の線の形：なめらかな管（両端は丸く）。当たり判定はつけない
+//   points: 手で描いた曲線（なめらかにつなぐ）
+//   lines:  直線・矢印・四角・円などの折れ線の配列（角はそのまま、つなぎ目は丸く）
 export function buildAirMesh(d) {
-  const P = d.points || [];
-  if (P.length < 3) return null;
-  const pts = [];
-  for (let i = 0; i + 2 < P.length; i += 3) pts.push(new THREE.Vector3(P[i], P[i + 1], P[i + 2]));
+  const toV = P => { const a = []; for (let i = 0; i + 2 < P.length; i += 3) a.push(new THREE.Vector3(P[i], P[i + 1], P[i + 2])); return a; };
   const r = Math.max(0.0008, (d.size || 0.008) / 2);
   const mat = new THREE.MeshLambertMaterial({ color: d.color || '#2b2b2e', transparent: (d.alpha ?? 1) < 1, opacity: d.alpha ?? 1, emissive: new THREE.Color(d.color || '#2b2b2e'), emissiveIntensity: 0.25 });
   const g = new THREE.Group();
-  if (pts.length >= 2) {
-    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-    const seg = Math.min(1200, Math.max(8, pts.length * 3));
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, seg, r, 8, false), mat));
+  const cap = p => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat); m.position.copy(p); g.add(m); };
+  if (d.lines) {
+    for (const L of d.lines) {
+      const pts = toV(L);
+      if (!pts.length) continue;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        if (pts[i].distanceToSquared(pts[i + 1]) < 1e-10) continue;
+        g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(pts[i], pts[i + 1]), 1, r, 8, false), mat));
+      }
+      // つなぎ目と端を丸く（点が多い円は、つなぎ目を間引く）
+      const step = pts.length > 24 ? Math.ceil(pts.length / 24) : 1;
+      pts.forEach((p, i) => { if (i % step === 0 || i === pts.length - 1) cap(p); });
+    }
+  } else {
+    const pts = toV(d.points || []);
+    if (!pts.length) return null;
+    if (pts.length >= 2) {
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+      const seg = Math.min(1200, Math.max(8, pts.length * 3));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, seg, r, 8, false), mat));
+    }
+    cap(pts[0]); if (pts.length >= 2) cap(pts[pts.length - 1]);
   }
-  for (const e of pts.length >= 2 ? [pts[0], pts[pts.length - 1]] : [pts[0]]) {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat); cap.position.copy(e); g.add(cap);
-  }
+  if (!g.children.length) return null;
   g.userData.air = d.id;
   disableRaycast(g);
   return g;

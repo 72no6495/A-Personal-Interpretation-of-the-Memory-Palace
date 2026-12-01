@@ -24,7 +24,6 @@ export const SHAPES = [
   { id: 'arrow', name: '矢印' },
   { id: 'rect', name: '四角' },
   { id: 'ellipse', name: '円' },
-  { id: 'air', name: '浮遊' }, // 空中に描く（壁や家具には描かない）
 ];
 
 export const FONTS = [
@@ -68,7 +67,8 @@ class StrokeTool {
   activate() { this.app.scene.add(this.cursor); }
   deactivate() { this.cancel(); this.cursor.visible = false; this.cursor.parent && this.cursor.parent.remove(this.cursor); }
 
-  get air() { return !this.eraser && this.tools.state.shape === 'air'; }
+  // 浮遊モード（専用のボタンで切り替え）：空中に描く。形（直線・矢印・四角・円）も使える
+  get air() { return !this.eraser && !!this.tools.state.air; }
 
   // 浮遊モード：視線（VR ではコントローラー）の先の、決まった距離の点
   airPoint(ndc) {
@@ -107,7 +107,7 @@ class StrokeTool {
   }
 
   down(ndc, e = {}) {
-    if (this.air) { this.beginAir(ndc); return; }
+    if (this.air) { this.beginAir(ndc, e); return; }
     const t = this.app.pickAt(ndc);
     if (!t) return;
     if (t.target.type === 'door') { this.app.openDoorMenu(); return; }
@@ -126,7 +126,7 @@ class StrokeTool {
   }
 
   move(ndc, e = {}) {
-    if (this.airStroke) { this.moveAir(ndc); return; }
+    if (this.airStroke) { this.moveAir(ndc, e); return; }
     const st = this.stroke;
     if (!st) return;
     if (e.shiftKey !== undefined) this.shift = !!e.shiftKey;
@@ -180,24 +180,61 @@ class StrokeTool {
   }
 
   // ---- 浮遊モードの線 ----
-  beginAir(ndc) {
+  beginAir(ndc, e = {}) {
     const p = this.airPoint(ndc), st = this.tools.state;
-    this.airStroke = { pts: [p.clone()], sm: p.clone(), color: st.color, size: this.sizeM, alpha: st.opacity, preview: null };
+    this.shift = !!e.shiftKey;
+    // 形を描くときの平面：描き始めた点を通り、目（カメラ）のほうを向く
+    const q = new THREE.Quaternion(); this.app.camera.getWorldQuaternion(q);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q), up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    this.airStroke = { shape: this.shape(), p0: p.clone(), p1: p.clone(), right, up, pts: [p.clone()], sm: p.clone(), color: st.color, size: this.sizeM, alpha: st.opacity, preview: null };
     this.updateAirPreview();
     sfx.scratchStart(false);
   }
-  moveAir(ndc) {
+  // 形（直線・矢印・四角・円）の折れ線
+  airLines(a) {
+    const { p0, right, up } = a, d = a.p1.clone().sub(p0);
+    const dx = d.dot(right), dy = d.dot(up);
+    const flat = (x, y) => p0.clone().addScaledVector(right, x).addScaledVector(up, y);
+    const f = v => [v.x, v.y, v.z];
+    if (a.shape === 'line' || a.shape === 'arrow') {
+      const p1 = flat(dx, dy), lines = [[...f(p0), ...f(p1)]];
+      if (a.shape === 'arrow') {
+        const len = Math.hypot(dx, dy);
+        if (len > 1e-4) {
+          const ang = Math.atan2(dy, dx), hl = Math.min(len * 0.4, a.size * 4 + 0.06);
+          const h1 = flat(dx - Math.cos(ang - 0.5) * hl, dy - Math.sin(ang - 0.5) * hl), h2 = flat(dx - Math.cos(ang + 0.5) * hl, dy - Math.sin(ang + 0.5) * hl);
+          lines.push([...f(h1), ...f(p1), ...f(h2)]);
+        }
+      }
+      return lines;
+    }
+    if (a.shape === 'rect') return [[...f(p0), ...f(flat(dx, 0)), ...f(flat(dx, dy)), ...f(flat(0, dy)), ...f(p0)]];
+    if (a.shape === 'ellipse') {
+      const cx = dx / 2, cy = dy / 2, rx = Math.abs(dx) / 2, ry = Math.abs(dy) / 2, L = [];
+      const n = 64;
+      for (let i = 0; i <= n; i++) { const t = i / n * Math.PI * 2; L.push(...f(flat(cx + Math.cos(t) * rx, cy + Math.sin(t) * ry))); }
+      return [L];
+    }
+    return null;
+  }
+  moveAir(ndc, e = {}) {
     const a = this.airStroke, p = this.airPoint(ndc);
+    if (e.shiftKey !== undefined && a.shape !== this.shapeFor(!!e.shiftKey)) { this.shift = !!e.shiftKey; a.shape = this.shape(); }
+    if (a.shape !== 'free') { a.p1.copy(p); this.updateAirPreview(); return; }
     const k = 1 - Math.min(0.92, this.tools.state.smoothing);
     a.sm.lerp(p, k);
     const last = a.pts[a.pts.length - 1];
     const d = last.distanceTo(a.sm);
     if (d > Math.max(0.003, a.size * 0.4)) { a.pts.push(a.sm.clone()); this.updateAirPreview(); sfx.scratchSpeed(d * 600); }
   }
+  airData(a, id) {
+    const base = { id, color: a.color, size: a.size, alpha: a.alpha };
+    return a.shape === 'free' ? { ...base, points: a.pts.flatMap(v => [v.x, v.y, v.z]) } : { ...base, lines: this.airLines(a) };
+  }
   updateAirPreview() {
     const a = this.airStroke;
     if (a.preview) { a.preview.parent && a.preview.parent.remove(a.preview); a.preview.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
-    a.preview = buildAirMesh({ id: 'preview', color: a.color, size: a.size, alpha: a.alpha, points: a.pts.flatMap(v => [v.x, v.y, v.z]) });
+    a.preview = buildAirMesh(this.airData(a, 'preview'));
     if (a.preview && this.app.world) this.app.world.airGroup.add(a.preview);
   }
   commitAir() {
@@ -208,7 +245,8 @@ class StrokeTool {
     if (a.preview) { a.preview.parent && a.preview.parent.remove(a.preview); a.preview.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
     const w = this.app.world;
     if (!w) return;
-    const data = { id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), color: a.color, size: a.size, alpha: a.alpha, points: a.pts.flatMap(v => [v.x, v.y, v.z]) };
+    if (a.shape !== 'free' && a.p0.distanceTo(a.p1) < 0.002) return; // 動かさずに離したときは描かない
+    const data = this.airData(a, 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
     w.addAirStroke(data);
     w.stats.strokes++;
     const refresh = () => { if (this.tools.current === 'pen') this.app.ui.updateToolPanel(); };
@@ -217,10 +255,11 @@ class StrokeTool {
     if (w.airStrokes.size === 1) refresh();
   }
 
-  shape() {
-    if (this.eraser) return this.shift ? 'line' : 'free';
-    const sh = this.tools.state.shape;
-    return (this.shift && sh === 'free') ? 'line' : sh;
+  shape() { return this.shapeFor(this.shift); }
+  shapeFor(shift) {
+    if (this.eraser) return shift ? 'line' : 'free';
+    const sh = this.tools.state.shape === 'air' ? 'free' : this.tools.state.shape;
+    return (shift && sh === 'free') ? 'line' : sh;
   }
 
   redraw() {
@@ -754,6 +793,8 @@ class HandTool {
     const was = obj && obj === this.tools.selected;
     if (obj && this.tools.isSelected(obj) && obj !== this.tools.selected) this.tools.makePrimary(obj);
     else if (obj !== this.tools.selected) { this.tools.setSelected(obj); if (obj && !part && !this.app.notes.isNoteThing(obj)) sfx.pick(); }
+    // エッグタイマーは時間を決める（鳴っていれば止める）
+    if (this.app.timers.handleTap(obj)) return;
     // ノートは開いて読む、本棚は中のノートを選ぶ
     if (this.app.notes.handleTap(obj, part)) return;
     if (part && part !== 'light') this.togglePart(obj, part);
@@ -816,6 +857,7 @@ class HandTool {
     if (!d.moved) {
       // 選択中のモニターをもう一度クリック → 次の画面
       if (d.was && this.app.monitors.isMonitor(d.obj) && d.part !== 'music') { this.app.monitors.next(d.obj); sfx.click(); return; }
+      if (this.app.timers.handleTap(d.obj)) return;
       if (this.app.notes.handleTap(d.obj, d.part)) return;
       if (d.part) this.togglePart(d.obj, d.part);
       return;
@@ -832,6 +874,13 @@ class HandTool {
 }
 
 // ------------------------------------------------------------
+// 複製するときの状態：曲は流さず、水飲み鳥・タイマーは新しい個体として始める
+function copyState(st) {
+  const c = JSON.parse(JSON.stringify({ ...st, track: null }));
+  delete c.seed; delete c.drinks; delete c.timer;
+  return c;
+}
+
 export class Tools {
   constructor(app) {
     this.app = app;
@@ -842,6 +891,7 @@ export class Tools {
       opacity: 1,
       smoothing: settings.smoothing,
       shape: 'free',
+      air: false,      // 浮遊モード（空中に描く）
       airDist: 1.0,    // 浮遊モード：目からの距離（m）
       textSize: 10,    // cm
       textHQ: true,    // 文字を高画質オブジェクトとして貼る
@@ -1094,6 +1144,17 @@ export class Tools {
     sfx.remove();
   }
 
+  // 浮遊モードの切り替え（ペンのとき）
+  toggleAir() {
+    const st = this.state;
+    st.air = !st.air;
+    if (this.current !== 'pen') this.select('pen');
+    this.tools.pen.cursor.visible = false;
+    sfx.tool();
+    this.app.ui.updateToolPanel();
+    this.app.ui.toast(st.air ? '浮遊モード：空中に描きます（壁や家具には描きません）' : '浮遊モードを終えました', 1800);
+  }
+
   // まとめて回転：選んだ物全体の中心を軸に、上下の軸のまわりで回す
   //   床や天板など上向きの面に置いた物は向きも回す。壁などの物は位置だけ回る
   rotateGroup(dir) {
@@ -1186,7 +1247,7 @@ export class Tools {
     } else {
       const draws = {};
       for (const [n, sf] of Object.entries(o.surfaces)) if (sf.hasContent) draws[n] = sf.canvas.toDataURL();
-      this.clipboard = { kind: 'furniture', type: o.type, tone: o.tone, rot: o.rot, scale: o.scale, state: JSON.parse(JSON.stringify({ ...o.state, track: null })), draws };
+      this.clipboard = { kind: 'furniture', type: o.type, tone: o.tone, rot: o.rot, scale: o.scale, state: copyState(o.state), draws };
     }
     sfx.pick();
     this.app.ui.toast('コピーしました。Ctrl+V で照準（カーソル）の場所に貼り付けます', 2000);
@@ -1236,7 +1297,7 @@ export class Tools {
         if (o.group) c.group = newGroup(o.group);
         surfMap.set(o.surface.key, c.surface);
       } else {
-        const state = JSON.parse(JSON.stringify({ ...o.state, track: null }));
+        const state = copyState(o.state);
         if (state.group) state.group = newGroup(state.group);
         c = w.addFurniture({ type: o.type, tone: o.tone, host, x: o.x + dx, y: o.y + dy, rot: o.rot, scale: o.scale, state });
         for (const [n, sf] of Object.entries(o.surfaces)) {
@@ -1274,7 +1335,7 @@ export class Tools {
     if (o.kind === 'image') {
       copy = await w.addImage({ isText: o.isText, isSticky: o.isSticky, src: o.src, host: o.host, x: o.x + dx, y: o.y + dy, rot: o.rot, w: o.w, h: o.h, scale: o.scale, draw: o.surface.hasContent ? o.surface.canvas.toDataURL() : null });
     } else {
-      copy = w.addFurniture({ type: o.type, tone: o.tone, host: o.host, x: o.x + dx, y: o.y + dy, rot: o.rot, scale: o.scale, state: { ...o.state, track: null } });
+      copy = w.addFurniture({ type: o.type, tone: o.tone, host: o.host, x: o.x + dx, y: o.y + dy, rot: o.rot, scale: o.scale, state: copyState(o.state) });
       for (const [n, s] of Object.entries(o.surfaces)) {
         if (s.hasContent && copy.surfaces[n]) { copy.surfaces[n].ctx.drawImage(s.canvas, 0, 0); copy.surfaces[n].markDrawn(); }
       }

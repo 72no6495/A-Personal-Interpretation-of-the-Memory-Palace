@@ -52,12 +52,29 @@ export async function savePalace(data, thumb) {
     id: data.id, name: data.name, created: data.created, updated: data.updated,
     thumb: thumb || null,
     counts: { furniture: data.furniture.length, images: data.images.length },
+    birds: namedBirds(data),
   };
   await tx(['meta', 'data'], 'readwrite', t => {
     t.objectStore('meta').put(meta);
     t.objectStore('data').put({ id: data.id, data });
   });
   return meta;
+}
+
+// 名前のついた水飲み鳥（タイトル画面のロゴに使う）
+export function namedBirds(data) {
+  return (data.furniture || []).filter(f => f.type === 'drinkingbird' && f.state && f.state.bird && f.state.bird.name)
+    .map(f => ({ tone: f.tone, bird: f.state.bird, seed: f.state.seed }));
+}
+// 以前に保存した宮殿には一覧がないので、中身を読んで作り、保存しておく
+export async function birdsOf(meta) {
+  if (Array.isArray(meta.birds)) return meta.birds;
+  try {
+    const data = await loadPalace(meta.id);
+    const birds = data ? namedBirds(data) : [];
+    await tx(['meta'], 'readwrite', t => t.objectStore('meta').put({ ...meta, birds }));
+    return birds;
+  } catch { return []; }
 }
 
 export async function loadPalace(id) {

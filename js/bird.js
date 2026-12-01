@@ -11,12 +11,21 @@ export const BIRD_KINDS = {
   hat: { top: 'シルクハット', bowler: '山高帽', beret: 'ベレー帽', straw: '麦わら帽', knit: 'ニット帽', crown: '王冠', none: 'なし' },
   eyes: { round: 'ぱっちり', sleepy: 'ねむそう', smile: 'にっこり', dot: 'つぶら', shades: 'サングラス' },
   extra: { none: 'なし', bowtie: '蝶ネクタイ', scarf: 'マフラー', flower: '花' },
+  cup: { glass: 'グラス', mug: 'マグ', beaker: 'ビーカー', jar: '瓶', wine: 'ワイン', yunomi: '湯のみ' },
+  drink: { water: '水', tea: 'お茶', coffee: 'コーヒー', juice: 'オレンジ', milk: '牛乳', soda: 'ソーダ', grape: 'ぶどう' },
 };
+// 飲み物の色と透明度
+export const DRINKS = {
+  water: [0x9fcfee, 0.45], tea: [0xa3b23f, 0.7], coffee: [0x3b2418, 0.95], juice: [0xf29b30, 0.88],
+  milk: [0xf4f1ea, 0.97], soda: [0xcfe9d8, 0.5], grape: [0x6a2a6e, 0.88],
+};
+export const NAME_MAX = 10;
 export const BIRD_ROWS = [
   ['head', '頭', 'color'], ['liquid', '体の液', 'color'], ['beak', 'くちばし', 'color'],
   ['hat', '帽子', 'kind'], ['hatColor', '帽子の色', 'color'], ['eyes', '目', 'kind'], ['extra', '飾り', 'kind'],
+  ['cup', 'コップ', 'kind'], ['drink', '中身', 'kind'],
 ];
-export const BIRD_DEFAULT = { head: 'red', liquid: 'red', beak: 'yellow', hat: 'top', hatColor: 'black', eyes: 'round', extra: 'none' };
+export const BIRD_DEFAULT = { head: 'red', liquid: 'red', beak: 'yellow', hat: 'top', hatColor: 'black', eyes: 'round', extra: 'none', cup: 'glass', drink: 'water', name: '' };
 
 // 足りない項目は最初の見た目で補う
 export function birdLook(state) {
@@ -25,6 +34,7 @@ export function birdLook(state) {
     const table = type === 'color' ? BIRD_COLORS[k] : BIRD_KINDS[k];
     if (!table[b[k]]) b[k] = BIRD_DEFAULT[k];
   }
+  b.name = Array.from(String(b.name || '')).slice(0, NAME_MAX).join('');
   return b;
 }
 
@@ -32,7 +42,7 @@ export function randomLook() {
   const pick = o => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
   const b = {};
   for (const [k, , type] of BIRD_ROWS) b[k] = pick(type === 'color' ? BIRD_COLORS[k] : BIRD_KINDS[k]);
-  return b;
+  return b; // 名前は変えない（呼び出し側で残す）
 }
 
 export const colorOf = (key, value) => BIRD_COLORS[key][value][1];
@@ -47,6 +57,7 @@ export class BirdEditor {
   get look() { return birdLook(this.furn.state); }
   set(key, value) {
     const w = this.app.world;
+    if (key === 'name') value = Array.from(String(value || '').trim()).slice(0, NAME_MAX).join('');
     if (key === 'tone') { w.setTone(this.furn, value); }
     else w.setState(this.furn, { ...this.furn.state, bird: { ...this.look, [key]: value } });
     this.app.markDirty();
@@ -54,7 +65,7 @@ export class BirdEditor {
   setAll(bird, tone = null) {
     const w = this.app.world;
     if (tone) w.setTone(this.furn, tone);
-    w.setState(this.furn, { ...this.furn.state, bird: { ...bird } });
+    w.setState(this.furn, { ...this.furn.state, bird: { ...bird, name: this.look.name } });
     this.app.markDirty();
   }
   finish() {
@@ -65,4 +76,12 @@ export class BirdEditor {
     this.app.history.push({ undo: () => apply(before), redo: () => apply(after) });
     this.before = after; // 2回呼ばれても記録は1回
   }
+}
+
+// 鳥ごとの個体差：保存した seed から、水を飲む間隔のくせを決める
+export function birdPeriod(seed) { return 7.2 + (seed || 0) * 4.2; } // 秒（1回のおじぎの平均）
+export const SIP_ML = 0.6; // 1回で飲む量（mL）
+export function birdLabel(state, index = 0) {
+  const n = state && state.bird && state.bird.name;
+  return n || `水飲み鳥 ${index + 1}`;
 }

@@ -52,6 +52,8 @@ export function applyVolumes() {
 }
 
 export function audioContext() { return ensure(); }
+// 効果音の出力（効果音の音量が効く）
+export function sfxBus() { ensure(); return master; }
 // 音が鳴らせる状態になったら呼ぶ（初回のタップ後など）
 export function onAudioReady(fn) {
   if (ctx && ctx.state === 'running') fn(ctx); else unlockListeners.push(fn);

@@ -16,19 +16,30 @@ export class TitleLogo {
     this.scene = new THREE.Scene();
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xdcdcdc, 2.6));
     const d = new THREE.DirectionalLight(0xffffff, 1.3); d.position.set(1, 2, 3); this.scene.add(d);
-    const built = buildModel('drinkingbird', 'oak');
-    this.bird = built;
     this.pivot = new THREE.Group();
+    this.scene.add(this.pivot);
+    this.camera = new THREE.PerspectiveCamera(30, 1, 0.01, 10);
+    this.setBird(null);
+    this.clock = new THREE.Clock();
+  }
+
+  // 表示する水飲み鳥を変える（null なら最初の見た目）。entry: { tone, bird, seed }
+  setBird(entry) {
+    if (!this.renderer) return;
+    if (this.bird) { this.pivot.remove(this.bird.group); this.bird.group.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
+    const built = buildModel('drinkingbird', (entry && entry.tone) || 'oak', entry ? { bird: entry.bird, seed: entry.seed } : {});
+    this.bird = built;
     const box = built.bounds, c = box.getCenter(new THREE.Vector3());
     built.group.position.set(-c.x, -c.y, -c.z);
     this.pivot.add(built.group);
-    this.scene.add(this.pivot);
     const h = box.getSize(new THREE.Vector3()).y;
-    this.camera = new THREE.PerspectiveCamera(30, 1, 0.01, 10);
     const dist = (h * 0.56) / Math.tan(THREE.MathUtils.degToRad(15));
     this.camera.position.set(0, h * 0.12, dist);
     this.camera.lookAt(0, h * 0.02, 0);
-    this.clock = new THREE.Clock();
+    // 名前があれば、ロゴの下に小さく
+    let cap = this.container.querySelector('.logo-name');
+    if (!cap) { cap = document.createElement('div'); cap.className = 'logo-name'; this.container.appendChild(cap); }
+    cap.textContent = entry && entry.bird && entry.bird.name ? entry.bird.name : '';
   }
 
   // タイトル画面が見えているあいだだけ描く

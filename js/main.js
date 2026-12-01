@@ -11,6 +11,7 @@ import { PhotoMode } from './photo.js';
 import { XRMode } from './xr.js';
 import { MusicManager, TRACKS } from './music.js';
 import { NotesUI } from './notes.js';
+import { EggTimers } from './timer.js';
 import { TitleLogo } from './logo.js';
 import { Monitors } from './monitors.js';
 import { applyVolumes } from './audio.js';
@@ -42,10 +43,12 @@ class App {
     this.xr = new XRMode(this);
     this.music = new MusicManager(this);
     this.notes = new NotesUI(this);
+    this.timers = new EggTimers(this);
     this.monitors = new Monitors(this);
     this.history.onChange = () => this.ui.updateUndo();
 
     this.logo = new TitleLogo(document.getElementById('title-logo'));
+    this.pickTitleBird();
     this.titleWorld = new Palace(this.renderer, { ppm: 24, name: 'title' });
     this.time = 0;
     this.clock = new THREE.Clock();
@@ -99,6 +102,7 @@ class App {
       this.photo.updateCamera(dt, this.time);
       this.music.update();
       this.monitors.update(dt);
+      this.timers.update();
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
       this.renderer.render(this.world.scene, this.camera);
       this.photo.afterRender();
@@ -396,6 +400,16 @@ class App {
     this.ui.refreshLockHint();
   }
 
+  // タイトル画面のロゴ：どこかの宮殿に名前のついた水飲み鳥がいれば、その中から1羽を選んで表示する
+  async pickTitleBird() {
+    try {
+      const metas = await this.listPalaces();
+      const all = [];
+      for (const m of metas) all.push(...await store.birdsOf(m));
+      if (all.length) this.logo.setBird(all[Math.floor(Math.random() * all.length)]);
+    } catch (e) { console.warn(e); }
+  }
+
   // ---------- 宮殿の外に出てしまったとき ----------
   //   壁をすり抜けて落ちたり、天井より上に出たりしたら、最初の場所へ戻す
   checkOutOfBounds() {
@@ -465,7 +479,7 @@ class App {
     list.sort((a, b) => a.root.getWorldPosition(v).distanceTo(new THREE.Vector3(p.x, 1, p.z)) - b.root.getWorldPosition(v).distanceTo(new THREE.Vector3(p.x, 1, p.z)));
     this.music.toggle(list[0]);
     const tr = TRACKS.find(t => t.id === list[0].state.track);
-    if (tr) this.ui.toast('♪ ' + tr.name, 1400);
+    if (tr) this.ui.toast(`♪ ${tr.name}（${tr.genre}）`, 1600);
     this.ui.onSelectionChange && this.tools.selected === list[0] && this.ui.onSelectionChange(list[0]);
   }
 
@@ -476,7 +490,8 @@ class App {
       box.innerHTML = `<h3>グラモフォン</h3><p>流す曲を選んでください。あとから手ツールでグラモフォンを選んでも変えられます。</p><div class="stack"></div>`;
       const st = box.querySelector('.stack');
       for (const tr of TRACKS) {
-        const b = document.createElement('button'); b.className = 'btn'; b.textContent = tr.name;
+        const b = document.createElement('button'); b.className = 'btn track-btn';
+        b.innerHTML = '<span></span><small></small>'; b.querySelector('span').textContent = tr.name; b.querySelector('small').textContent = tr.genre;
         b.onclick = () => { close(); this.music.play(furn, tr.id); this.ui.onSelectionChange(furn); };
         st.appendChild(b);
       }
