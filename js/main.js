@@ -93,6 +93,7 @@ class App {
       if (this.xr.active) this.xr.update(dt);
       else this.input.update(dt);
       this.player.update(dt, this.world.colliders());
+      this.checkOutOfBounds();
       this.world.update(dt, this.time);
       this.tools.update();
       this.photo.updateCamera(dt, this.time);
@@ -393,6 +394,29 @@ class App {
   onModalsClosed() {
     if (this.inGame && !this.exiting && !isTouchDevice && this.input.mode === 'lock' && !this.ui.overlay) this.input.requestLock();
     this.ui.refreshLockHint();
+  }
+
+  // ---------- 宮殿の外に出てしまったとき ----------
+  //   壁をすり抜けて落ちたり、天井より上に出たりしたら、最初の場所へ戻す
+  checkOutOfBounds() {
+    const MARGIN = 1.5;
+    const p = new THREE.Vector3(); this.camera.getWorldPosition(p);
+    const out = Math.abs(p.x) > ROOM.W / 2 + MARGIN || Math.abs(p.z) > ROOM.D / 2 + MARGIN || p.y < -MARGIN || p.y > ROOM.H + MARGIN
+      || !Number.isFinite(p.x + p.y + p.z);
+    if (!out) return;
+    const home = { x: 0, z: 2.6, yaw: 0, pitch: 0 };
+    if (this.xr.active && this.xr.rig) {
+      // VR：台座ごと動かして、頭が最初の場所に来るようにする
+      const rig = this.xr.rig, off = p.clone().sub(rig.position);
+      rig.position.set(home.x - off.x, settings.vrHeight || 0, home.z - off.z);
+      this.player.pos.x = home.x; this.player.pos.z = home.z;
+    } else {
+      this.player.seat = null;
+      this.player.set(home);
+      this.player.vel.set(0, 0, 0);
+    }
+    sfx.arrive();
+    this.ui.toast('宮殿の外に出てしまったので、最初の場所に戻しました', 3000);
   }
 
   // ---------- 座る ----------

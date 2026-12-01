@@ -630,7 +630,9 @@ export class UI {
         const allOneGroup = grouped && sel.every(x => tools.groupOf(x) && tools.groupOf(x) === tools.groupOf(sel[0]));
         group(el('span', 'sel-title', `${sel.length} 個を選択中${allOneGroup ? '（グループ）' : ''}`));
         sep();
-        group(label(isTouchDevice ? 'ドラッグでまとめて移動' : 'ドラッグでまとめて移動'));
+        group(label('ドラッグでまとめて移動'));
+        { const ib2 = (icon, t2, fn) => { const b = el('button', 'chip'); b.innerHTML = icon; b.title = t2; b.style.padding = '4px 7px'; b.querySelector('svg').style.cssText = 'width:18px;height:18px;display:block'; b.onclick = () => fn(); return b; };
+          group(label('まとめて回転'), ib2(ICONS.rotL, '左に回転 (Shift+R)', () => tools.rotateSelected(-1)), ib2(ICONS.rotR, '右に回転 (R)', () => tools.rotateSelected(1))); }
         group(chip('上の物も選ぶ', false, () => tools.selectContents()), multiChip());
         group(allOneGroup ? chip('グループを解除', false, () => tools.ungroupSelected()) : chip('グループにする', false, () => tools.groupSelected()), grouped && !allOneGroup ? chip('グループを解除', false, () => tools.ungroupSelected()) : null);
         sep();

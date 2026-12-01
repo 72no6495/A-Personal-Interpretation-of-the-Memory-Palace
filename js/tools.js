@@ -1050,6 +1050,7 @@ export class Tools {
   // ---- 選択中の物の操作 ----
   rotateSelected(dir) {
     const o = this.selected; if (!o) return;
+    if (this.multi.length) { this.rotateGroup(dir); return; }
     const before = { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale };
     this.app.world.attach(o, o.host, o.x, o.y, snapAngle(o.rot + dir * ROT_STEP), o.scale);
     this.pushTransform(o, before, { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale });
@@ -1091,6 +1092,27 @@ export class Tools {
     });
     this.app.markDirty();
     sfx.remove();
+  }
+
+  // まとめて回転：選んだ物全体の中心を軸に、上下の軸のまわりで回す
+  //   床や天板など上向きの面に置いた物は向きも回す。壁などの物は位置だけ回る
+  rotateGroup(dir) {
+    const w = this.app.world, set = this.moveSet(), a = dir * ROT_STEP;
+    const pos = set.map(o => o.root.getWorldPosition(new THREE.Vector3()));
+    const c = pos.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(1 / pos.length);
+    const items = set.map((o, i) => {
+      const before = { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale };
+      const d = pos[i].clone().sub(c).applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+      const q = o.host.worldToLocal(c.clone().add(d));
+      const n = new THREE.Vector3(0, 0, 1).transformDirection(o.host.group.matrixWorld);
+      const up = n.y > 0.9;
+      return { o, before, after: { host: o.host, x: q.x, y: q.y, rot: up ? snapAngle(o.rot + a) : o.rot, scale: o.scale } };
+    });
+    const put = v => items.forEach(m => w.attach(m.o, v === 'b' ? m.before.host : m.after.host, v === 'b' ? m.before.x : m.after.x, v === 'b' ? m.before.y : m.after.y, v === 'b' ? m.before.rot : m.after.rot, m.o.scale));
+    put('a');
+    this.app.history.push({ undo: () => put('b'), redo: () => put('a') });
+    this.app.markDirty();
+    sfx.click();
   }
 
   // ---- 角度・高さ（空中に固定）・寸法 ----

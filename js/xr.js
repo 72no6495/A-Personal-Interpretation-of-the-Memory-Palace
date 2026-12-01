@@ -113,6 +113,7 @@ export class XRMode {
 
   onEnd() {
     const app = this.app;
+    this.stopGrabEdit();
     this.exitThink(true);
     if (this.hintMesh && this.hintMesh.parent) this.hintMesh.parent.remove(this.hintMesh);
     this.active = false;
@@ -205,6 +206,8 @@ export class XRMode {
     const p = this.panelHit(r);
     if (p) { c.onPanel = true; this.pressPanel(p); return; }
     c.onPanel = false;
+    // 高さ・角度の編集中：トリガーを押しているあいだ、選んだ家具が手について動く
+    if (this.grabEdit) { this.startGrab(c); return; }
     this.toolOwner = c;
     this.app.tools.active.down(r, {});
   }
@@ -213,6 +216,7 @@ export class XRMode {
     if (!c.down) return;
     c.down = false;
     if (c.onPanel) { c.onPanel = false; return; }
+    if (this.grab && this.grab.c === c) { this.endGrab(); return; }
     if (this.toolOwner === c) { this.app.tools.active.up(this.rayOf(c), {}); this.toolOwner = null; }
   }
 
@@ -261,6 +265,7 @@ export class XRMode {
     this.setHover(panelHover);
     this.followView(dt);
 
+    if (this.grab) this.updateGrab();
     // ツール：ホバーとドラッグ中の移動
     const owner = this.toolOwner;
     if (this.thinking) { /* 思考モード：ツールは使わない */ }
@@ -540,6 +545,64 @@ export class XRMode {
     if (left <= 0) m.visible = false;
   }
 
+  // ---------- 高さ・角度の編集（家具を手でつかんで動かす） ----------
+  startGrabEdit(o) {
+    if (!o || o.kind !== 'furniture') return;
+    this.grabEdit = o;
+    this.notify('トリガーを押したまま手を動かすと家具がついてきます。離すとその場所に固定');
+  }
+  stopGrabEdit() { if (this.grab) this.endGrab(); this.grabEdit = null; this.panelDirty = true; }
+  startGrab(c) {
+    const o = this.grabEdit;
+    if (!o || !this.app.world.furniture.has(o.id)) { this.grabEdit = null; return; }
+    o.root.updateMatrixWorld(true);
+    c.ray.updateMatrixWorld(true);
+    this.grab = {
+      c, obj: o,
+      // 手に対する家具の相対的な位置・向き（つかんだ瞬間のまま保つ）
+      rel: new THREE.Matrix4().copy(c.ray.matrixWorld).invert().multiply(o.root.matrixWorld),
+      before: { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale, tiltX: o.state.tiltX || 0, tiltY: o.state.tiltY || 0, lift: o.state.lift || 0 },
+    };
+    // つかんでいるあいだは当たり判定を消す
+    o.grabbed = true; this.app.world._colliders = null;
+    sfx.pick();
+  }
+  updateGrab() {
+    const g = this.grab, o = g.obj;
+    g.c.ray.updateMatrixWorld(true);
+    const world = new THREE.Matrix4().multiplyMatrices(g.c.ray.matrixWorld, g.rel);
+    const local = new THREE.Matrix4().copy(o.host.group.matrixWorld).invert().multiply(world);
+    const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    local.decompose(pos, q, sc);
+    o.root.position.copy(pos); o.root.quaternion.copy(q);
+    o.root.updateMatrixWorld(true);
+  }
+  endGrab() {
+    const g = this.grab; this.grab = null;
+    if (!g) return;
+    const o = g.obj, w = this.app.world, t = this.app.tools;
+    o.grabbed = false;
+    // 置いた面から見た位置・向き → 位置（x, y）・回転・傾き・浮かせた高さ
+    const e = new THREE.Euler().setFromQuaternion(o.root.quaternion, 'ZXY');
+    const lift = Math.max(0, Math.min(3, o.root.position.z));
+    const after = { host: o.host, x: o.root.position.x, y: o.root.position.y, rot: e.z, scale: o.scale, tiltX: Math.abs(e.x) < 0.005 ? 0 : e.x, tiltY: Math.abs(e.y) < 0.005 ? 0 : e.y, lift: lift < 0.005 ? 0 : lift };
+    const apply = v => {
+      if (!w.furniture.has(o.id)) return;
+      o.state.tiltX = v.tiltX; o.state.tiltY = v.tiltY; o.state.lift = v.lift;
+      w.attach(o, v.host, v.x, v.y, v.rot, v.scale);
+      if (t.selected === o) this.app.ui.onSelectionChange(o);
+      this.panelDirty = true;
+    };
+    apply(after);
+    // 置き直したあとの実際の位置（面からはみ出さないよう調整された分も含む）
+    const fixed = { ...after, x: o.x, y: o.y };
+    this.app.history.push({ undo: () => apply(g.before), redo: () => apply(fixed) });
+    w._colliders = null;
+    this.app.markDirty();
+    sfx.place();
+    this.notify(after.lift ? `${Math.round(after.lift * 100)}cm 浮かせて固定しました` : '固定しました');
+  }
+
   // ---------- ノート（パレットで読む・編集する） ----------
   openNote(ref, page = null) {
     if (this.thinking) this.exitThink(true);
@@ -712,6 +775,20 @@ export class XRMode {
       this.drawSettings(x, B, font);
     } else if (this.mode === 'note') {
       this.drawNote(x, B, font);
+    } else if (this.mode === 'grab') {
+      const o = this.grabEdit;
+      if (!o || !app.world.furniture.has(o.id)) { this.grabEdit = null; this.mode = 'main'; }
+      else {
+        x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 36px ${font}`; x.fillText(`${o.def.name}の高さ・角度`, 36, 120);
+        x.fillStyle = '#5a5a60'; x.font = `400 26px ${font}`;
+        ['トリガーを押したまま手を動かすと、家具が手について動きます。', '手の高さと傾きのとおりに動かせます。', 'トリガーを離すと、その場所・その角度で固定されます。', '（つかんでいるあいだは、家具にぶつかりません）'].forEach((l, i) => x.fillText(l, 40, 180 + i * 42));
+        const deg = v => Math.round((v || 0) * 180 / Math.PI) + '°';
+        x.fillStyle = '#2b2b2e'; x.font = `500 28px ${font}`;
+        x.fillText(`傾き 前後 ${deg(o.state.tiltX)}・左右 ${deg(o.state.tiltY)}　高さ ${o.state.lift ? '+' + Math.round(o.state.lift * 100) + 'cm' : '置いた面の上'}`, 40, 380);
+        B(36, 420, 470, 96, '水平・元の高さに戻す', () => app.tools.resetPoseSelected(), { small: true });
+        B(518, 420, 470, 96, '元に戻す (X)', () => app.undo(), { disabled: !app.history.canUndo });
+        B(36, 620, 952, 96, '編集を終える', () => { this.stopGrabEdit(); this.mode = 'main'; }, { primary: true });
+      }
     } else if (this.mode === 'bird') {
       this.drawBird(x, B, font);
     } else if (this.mode === 'notezoom') {
@@ -809,6 +886,7 @@ export class XRMode {
           if (o.kind === 'furniture' && w.isOpenable(o)) add(w.anyOpen(o) ? '閉める' : '開ける', () => { const op = w.anyOpen(o); w.setAllOpen(o, !op); (op ? sfx.closeDrawer : sfx.openDrawer).call(sfx); app.markDirty(); });
           if (o.kind === 'furniture' && w.hasLight(o)) add(o.state.light !== false ? '消灯' : '点灯', () => { w.setLight(o, o.state.light === false); app.markDirty(); });
           if (app.monitors.isMonitor(o)) add('次の画面', () => app.monitors.next(o), 180);
+          if (o.kind === 'furniture') add('高さ・角度', () => { this.startGrabEdit(o); this.mode = 'grab'; }, 170);
           if (o.kind === 'furniture' && o.type === 'drinkingbird') add('見た目', () => { this.birdEd = new BirdEditor(app, o); this.mode = 'bird'; }, 150);
           if (o.kind === 'furniture' && o.type === 'gramophone') {
             const playing = app.music.isPlaying(o) ? o.state.track : null;
