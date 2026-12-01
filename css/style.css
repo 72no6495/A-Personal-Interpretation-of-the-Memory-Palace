@@ -390,3 +390,16 @@ body.touch .tool-btn span { white-space: nowrap; font-size: 10px; letter-spacing
 @media (max-height: 640px) { .bird-preview img { width: 120px; height: 120px; } }
 .modal.bird-modal { padding-bottom: 0; }
 .bird-modal .row { position: sticky; bottom: 0; background: #fff; margin: 10px -20px 0; padding: 10px 20px 14px; border-top: 1px solid var(--line); }
+
+/* ---------- キーの割り当て ---------- */
+.modal.keys-modal { width: min(620px, 100%); }
+.keys-list { margin-top: 4px; }
+.key-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid #f1f1f3; }
+.key-name { font-size: 13px; }
+.key-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; flex-shrink: 0; max-width: 60%; }
+.key-chip { min-width: 34px; padding: 4px 9px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 8px; background: #fff; font: 500 12.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+.key-chip:hover { border-color: #b9b9c0; }
+.key-chip.add { color: var(--sub); font-family: inherit; font-size: 12px; border-style: dashed; }
+.key-chip.wait { background: var(--ink); color: #fff; border-color: var(--ink); animation: keyblink 1s ease infinite; }
+@keyframes keyblink { 50% { opacity: .6; } }
+.keys-modal .row { position: sticky; bottom: -18px; background: #fff; padding: 10px 0 4px; }

@@ -74,7 +74,9 @@ export class Player {
       this.pitch = this.turn.fromPitch + (this.turn.pitch - this.turn.fromPitch) * k;
       if (this.turn.t >= 1) this.turn = null;
     }
-    const speed = SPEED * settings.moveSpeed;
+    // キーで向きを変える・走る
+    if (this.spin && !this.frozen && !this.xr) { this.yaw += this.spin * dt * 2.0; this.apply(); }
+    const speed = SPEED * settings.moveSpeed * (this.run ? 1.8 : 1);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     let mx = this.move.x, my = this.move.y;

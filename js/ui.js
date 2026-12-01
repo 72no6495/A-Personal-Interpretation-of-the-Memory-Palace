@@ -9,6 +9,7 @@ import { TRACKS } from './music.js';
 import { PAGES as MONITOR_PAGES } from './monitors.js';
 import { sfx } from './audio.js';
 import { downloadBlob, thumbFileName } from './storage.js';
+import { KEY_ACTIONS, KEY_GROUPS, keysOf, keyLabel, labelOf, assign, unassign, resetKeys, comboOf, isModifier, isReserved } from './keys.js';
 
 const svg = (inner, vb = '0 0 24 24') => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
 export const ICONS = {
@@ -325,6 +326,10 @@ export class UI {
     row('照準を表示', null, toggle('showCrosshair'));
     row('操作ヒントを表示', null, toggle('showHints'));
     row('画質', '低いほど動作が軽くなります', seg('pixelRatio', [[1, '軽量'], [1.5, '標準'], [2, '高精細']]));
+    section('キーボード（PC）');
+    const kb = document.createElement('button'); kb.className = 'btn small'; kb.textContent = 'キーの割り当てを変える';
+    kb.onclick = () => { sfx.click(); this.openKeyBindings(); };
+    row('キーの割り当て', '移動・ツール・編集などのキーを自由に変えられます（? キーでも開けます）', kb);
     section('音');
     row('効果音の音量', null, range('volume', 0, 1, 0.05, pct));
     row('環境音', '低音・風・雨などの音と、置いてある家具やドアから聞こえる音', toggle('ambient'));
@@ -347,14 +352,30 @@ export class UI {
   }
 
   // ================= HUD =================
+  // ツールのボタンに、割り当てたキーを表示する
+  refreshKeyLabels() {
+    document.querySelectorAll('#toolbar .tool-btn[data-tool]').forEach(b => {
+      const k = labelOf('tool_' + b.dataset.tool, 1);
+      b.querySelector('kbd').textContent = k;
+      b.title = `${TOOL_INFO[b.dataset.tool].name}（${TOOL_INFO[b.dataset.tool].desc}）${k ? ' ' + k : ''}`;
+    });
+    const th = document.getElementById('btn-think');
+    if (th) { const k = labelOf('think', 1); th.title = '思考（ボタンを消して、歩き回りながら考える）' + (k ? ' ' + k : ''); }
+    this.updateHint();
+  }
+
+  toggleFullscreen() { return toggleFullscreen(this); }
+
   setupHud() {
+    window.addEventListener('keys-changed', () => this.refreshKeyLabels());
+    requestAnimationFrame(() => this.refreshKeyLabels());
     const tb = this.$('toolbar');
     for (const name of TOOL_ORDER) {
       const b = document.createElement('button');
       b.className = 'tool-btn'; b.dataset.tool = name;
-      b.innerHTML = `${ICONS[name]}<span>${TOOL_INFO[name].name}</span><kbd>${TOOL_INFO[name].key}</kbd>`;
+      b.innerHTML = `${ICONS[name]}<span>${TOOL_INFO[name].name}</span><kbd></kbd>`;
       if (name === 'pen' || name === 'text') b.insertAdjacentHTML('beforeend', '<i class="swatch-dot"></i>');
-      b.title = `${TOOL_INFO[name].name}（${TOOL_INFO[name].desc}） ${TOOL_INFO[name].key}`;
+      b.title = `${TOOL_INFO[name].name}（${TOOL_INFO[name].desc}）`;
       b.onclick = () => { this.app.tools.select(name); };
       tb.appendChild(b);
     }
@@ -794,28 +815,103 @@ export class UI {
     const h = this.$('hint');
     if (isTouchDevice || !this.app.tools) { h.innerHTML = ''; return; }
     const mode = this.app.input.mode;
-    const lines = ['WASD 移動　Q/E・1〜6 ツール'];
+    const L = id => labelOf(id, 1) || '—';
+    const mv = ['forward', 'left', 'back', 'right'].map(id => labelOf(id, 1)).join('');
+    const lines = [`${mv} 移動　${L('prevTool')}/${L('nextTool')}・${L('tool_hand')}〜${L('tool_furniture')} ツール　${L('interact')} 調べる`];
     const n = this.app.tools.current;
-    if (n === 'pen') lines.push('クリックで描く　Shift 直線　C 色　ホイール 太さ');
+    if (n === 'pen') lines.push(`クリックで描く　Shift 直線　${L('nextColor')} 色　ホイール 太さ`);
     if (n === 'eraser') lines.push('クリックで消す　ホイール 太さ');
-    if (n === 'hand') lines.push('クリック 選択　ドラッグ 移動　R 回転　Del 削除');
-    if (n === 'furniture') lines.push('クリックで置く　R・右クリック 回転');
+    if (n === 'hand') lines.push(`クリック 選択　ドラッグ 移動　${L('rotate')} 回転　${L('delete')} 削除　${L('copy')}/${L('paste')} コピー・貼り付け`);
+    if (n === 'furniture') lines.push(`クリックで置く　${L('rotate')}・右クリック 回転`);
     if (n === 'image') lines.push('クリックで貼る　ホイール 大きさ');
     if (n === 'text') lines.push('クリックした場所に文字を書く');
-    lines.push(mode === 'lock' ? 'F カーソルモード（文字を書くのに便利）' : 'F 照準モード　右ドラッグ 視点');
-    lines.push('G 正面を向く　Z ズーム　Ctrl+Z 元に戻す　H ヘルプ');
+    lines.push(mode === 'lock' ? `${L('toggleMode')} カーソルモード（文字を書くのに便利）` : `${L('toggleMode')} 照準モード　右ドラッグ 視点`);
+    lines.push(`${L('face')} 正面を向く　${L('zoom')} ズーム　${L('undo')} 元に戻す　${L('help')} ヘルプ　${L('keys')} キー`);
     h.innerHTML = lines.map(l => `<div>${l}</div>`).join('');
+  }
+
+  // ---------- キーの割り当て ----------
+  openKeyBindings() {
+    if (this.modals.find(m => m.box.classList.contains('keys-modal'))) return;
+    sfx.open();
+    this.openModal((box, close) => {
+      box.innerHTML = `<div class="note-head"><h3>キーの割り当て</h3><button class="icon-btn note-x" aria-label="閉じる">✕</button></div>
+        <p>キーを押すと、その操作になります。キーを押して変えられます（右クリックで外す、＋で追加）。Esc はメニュー・選択の解除に使うので割り当てられません。</p>
+        <div class="keys-list"></div>
+        <div class="row"><button class="btn" data-a="reset">初期設定に戻す</button><button class="btn primary" data-a="close">閉じる</button></div>`;
+      const list = box.querySelector('.keys-list');
+      let capturing = null; // { id, index, el }
+      const render = () => {
+        list.innerHTML = '';
+        for (const g of KEY_GROUPS) {
+          const h = document.createElement('div'); h.className = 'set-section'; h.textContent = g; list.appendChild(h);
+          for (const a of KEY_ACTIONS.filter(a => a.group === g)) {
+            const r = document.createElement('div'); r.className = 'key-row';
+            const n = document.createElement('span'); n.className = 'key-name'; n.textContent = a.name;
+            const ks = document.createElement('div'); ks.className = 'key-chips';
+            keysOf(a.id).forEach((k, i) => {
+              const b = document.createElement('button'); b.className = 'key-chip'; b.textContent = keyLabel(k);
+              b.title = 'クリックして別のキーを押すと変わります。右クリックで外します';
+              b.onclick = () => startCapture(a.id, i, b);
+              b.oncontextmenu = ev => { ev.preventDefault(); unassign(a.id, i); sfx.remove(); render(); };
+              ks.appendChild(b);
+            });
+            if (keysOf(a.id).length < 3) {
+              const add = document.createElement('button'); add.className = 'key-chip add'; add.textContent = keysOf(a.id).length ? '＋' : '未設定 ＋';
+              add.onclick = () => startCapture(a.id, null, add);
+              ks.appendChild(add);
+            }
+            r.append(n, ks); list.appendChild(r);
+          }
+        }
+      };
+      const startCapture = (id, index, el) => {
+        if (capturing) capturing.el.classList.remove('wait');
+        capturing = { id, index, el };
+        el.classList.add('wait'); el.textContent = 'キーを押す…';
+        sfx.click();
+      };
+      const onKey = e => {
+        if (!box.isConnected) { window.removeEventListener('keydown', onKey, true); return; }
+        if (!capturing) return;
+        e.preventDefault(); e.stopPropagation();
+        if (isReserved(e.code)) { capturing = null; render(); return; } // Esc：やめる
+        const a = KEY_ACTIONS.find(x => x.id === capturing.id);
+        // 修飾キーだけ押したとき：押しているあいだ効く操作（走るなど）にはそのまま使う。ほかは次のキーを待つ
+        if (isModifier(e.code) && !a.hold) return;
+        const combo = a.hold ? e.code : comboOf(e);
+        const removed = assign(capturing.id, capturing.index, combo);
+        capturing = null;
+        sfx.color();
+        if (removed.length) this.toast(`${keyLabel(combo)} を「${removed.join('」「')}」から外しました`, 2600);
+        render();
+      };
+      window.addEventListener('keydown', onKey, true);
+      box.querySelector('.note-x').onclick = () => { sfx.click(); close(); };
+      box.querySelector('[data-a=close]').onclick = () => { sfx.click(); close(); };
+      box.querySelector('[data-a=reset]').onclick = async () => {
+        if (await this.confirm('キーの割り当てを初期設定に戻す', 'すべての操作のキーを最初の割り当てに戻します。', '戻す')) { resetKeys(); render(); }
+      };
+      render();
+    }, { className: 'keys-modal' });
   }
 
   toggleHelp() {
     if (this.modals.find(m => m.box.classList.contains('help'))) { this.closeTopModal(); return; }
+    const L = id => labelOf(id) || '（未設定）';
     const desk = [
-      ['WASD / 矢印', '移動'], ['マウス', '視点'], ['クリック', 'ツールを使う'], ['Q / E', 'ツール切替'], ['1〜6', 'ツールを選ぶ'],
-      ['F', '照準モード ⇄ カーソルモード'], ['右ドラッグ', '視点（カーソルモード）'], ['G', '見ている面の正面を向く'], ['Z', 'ズーム'],
-      ['C / Shift+C', 'ペンの色'], ['ホイール / [ ]', '太さ・大きさ'], ['Shift+ドラッグ', '直線'], ['R / Shift+R', '回転'],
-      ['T', '家具の色'], ['Delete / X', '削除'], ['Ctrl+D', '複製'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直す'], ['Ctrl+S', '保存'],
-      ['思考ボタン', 'ボタンを消して歩き回る（ドアをクリックで戻る）'], ['P', '撮影モード（クリック／スペースで撮影・録画）'], ['V / C（撮影中）', '写真⇄動画 / カメラの切り替え'], ['VR のボタン', 'VR ヘッドセットで入る（対応端末のみ）'], ['クリック（手）', '扉・引き出し・ふたの開閉、明かりの点灯'],
-      ['Tab', '表示を隠す'], ['H', '操作説明'], ['Esc', 'メニュー'],
+      [['forward', 'left', 'back', 'right'].map(id => labelOf(id, 1)).join(' '), '移動'], [L('run'), '走る（押しているあいだ）'], ['マウス', '視点'], ['クリック', 'ツールを使う'],
+      [`${L('prevTool')} / ${L('nextTool')}`, 'ツール切替'], [`${labelOf('tool_hand', 1)}〜${labelOf('tool_furniture', 1)}`, 'ツールを選ぶ'], [L('think'), '思考モード'],
+      [L('interact'), '照準（カーソル）の先を調べる・使う：ドア・引き出し・明かり・ノート・本棚など'],
+      [L('toggleMode'), '照準モード ⇄ カーソルモード'], ['右ドラッグ', '視点（カーソルモード）'], [L('face'), '見ている面の正面を向く'], [L('zoom'), 'ズーム'],
+      [`${L('nextColor')} / ${L('prevColor')}`, 'ペンの色'], [`ホイール / ${L('smaller')} ${L('bigger')}`, '太さ・大きさ'], ['Shift+ドラッグ', '直線'], [`${L('rotate')} / ${L('rotateBack')}`, '回転'],
+      [L('nextTone'), '家具の色'], [L('delete'), '削除'], ['Esc', '選択の解除（選択していなければメニュー）'],
+      [`${L('copy')} / ${L('paste')}`, 'コピー / 照準（カーソル）の場所に貼り付け'], [L('duplicate'), '複製'],
+      [`${L('undo')} / ${L('redo')}`, '元に戻す / やり直す'], [L('save'), '保存'], [L('backup'), 'バックアップを作成'],
+      [L('photo'), '撮影モード（クリック／スペースで撮影・録画）'], [`${L('photoMedia')} / ${L('photoCamera')}（撮影中）`, '写真⇄動画 / カメラの切り替え'],
+      [L('music'), '音楽の再生・停止（近くのグラモフォン）'], [L('fullscreen'), '全画面表示'],
+      ['クリック（手）', '扉・引き出し・ふたの開閉、明かりの点灯'], ['VR のボタン', 'VR ヘッドセットで入る（対応端末のみ）'],
+      [L('hud'), '表示を隠す'], [L('help'), '操作説明'], [L('keys'), 'キーの割り当て（変更できます）'],
     ];
     const touch = [
       ['画面の左側', 'タッチした場所にスティック → 移動'], ['画面の右側', 'スワイプで視点'], ['タップ', 'ツールを使う'],
@@ -835,7 +931,8 @@ export class UI {
     this.openModal((box, close) => {
       box.innerHTML = `<h3>操作説明</h3><div class="seg help-tabs"></div><div class="help-grid"></div>
         <p style="margin-top:16px">描いたものは自動で保存されます。ドアからはバックアップファイルを作成でき、タイトルの「宮殿を読み込む」から戻ってこられます。</p>
-        <div class="row"><button class="btn primary" data-a="close">閉じる</button></div>`;
+        <div class="row"><button class="btn" data-a="keys">キーの割り当てを変える</button><button class="btn primary" data-a="close">閉じる</button></div>`;
+      box.querySelector('[data-a=keys]').onclick = () => { sfx.click(); close(); this.openKeyBindings(); };
       const seg = box.querySelector('.help-tabs'), grid = box.querySelector('.help-grid');
       const render = () => {
         seg.innerHTML = '';

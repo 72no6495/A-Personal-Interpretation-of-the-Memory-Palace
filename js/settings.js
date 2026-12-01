@@ -32,6 +32,7 @@ export const DEFAULTS = {
   vrPanelHand: 'left',     // VR：パレットを持つ手 'left' | 'right'
   vrPanelFollow: 'hand',   // VR：パレットの位置 'hand'（手につく）| 'view'（視線についてくる）| 'world'（その場に置く）
   vrPanelSize: 1,          // VR：パレットの大きさ
+  keyBindings: {},         // キーの割り当て（初期設定から変えた操作だけ）
   vrQuality: 'standard',   // VR：画質 'low' | 'standard' | 'high' | 'ultra'
 };
 
@@ -60,6 +61,7 @@ export function saveSettings() {
 }
 
 export function resetSettings() {
-  Object.assign(settings, DEFAULTS);
+  Object.assign(settings, DEFAULTS, { keyBindings: {} });
   saveSettings();
+  window.dispatchEvent(new Event('keys-changed'));
 }

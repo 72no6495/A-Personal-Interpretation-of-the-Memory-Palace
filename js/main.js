@@ -395,6 +395,20 @@ class App {
     this.ui.refreshLockHint();
   }
 
+  // 音楽の再生・停止（キー）：鳴っていれば止め、止まっていれば近いグラモフォンで流す
+  toggleMusic() {
+    if (!this.world) return;
+    if (this.music.furn && this.music.player) { this.music.stop(); this.markDirty(); this.ui.toast('音楽を止めました', 1200); return; }
+    const p = this.player.pos, v = new THREE.Vector3();
+    const list = [...this.world.furniture.values()].filter(f => f.type === 'gramophone');
+    if (!list.length) { this.ui.toast('グラモフォンがありません（家具の「小物」にあります）'); return; }
+    list.sort((a, b) => a.root.getWorldPosition(v).distanceTo(new THREE.Vector3(p.x, 1, p.z)) - b.root.getWorldPosition(v).distanceTo(new THREE.Vector3(p.x, 1, p.z)));
+    this.music.toggle(list[0]);
+    const tr = TRACKS.find(t => t.id === list[0].state.track);
+    if (tr) this.ui.toast('♪ ' + tr.name, 1400);
+    this.ui.onSelectionChange && this.tools.selected === list[0] && this.ui.onSelectionChange(list[0]);
+  }
+
   // グラモフォンを置いたとき：曲を選ぶ
   chooseTrack(furn) {
     if (this.xr.active) { this.xr.openTrackPanel(furn); return; }

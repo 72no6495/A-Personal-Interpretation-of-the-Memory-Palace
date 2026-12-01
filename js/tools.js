@@ -904,6 +904,51 @@ export class Tools {
     sfx.color();
   }
 
+  // コピー：選んでいる物を覚えておく（消しても貼り付けられるよう、中身ごと写しておく）
+  copySelected() {
+    const o = this.selected;
+    if (!o) { this.app.ui.toast('コピーする物を手ツールで選んでください', 1800); return; }
+    if (o.kind === 'image') {
+      this.clipboard = { kind: 'image', isText: o.isText, isSticky: o.isSticky, src: o.src, w: o.w, h: o.h, rot: o.rot, scale: o.scale, draw: o.surface.hasContent ? o.surface.canvas.toDataURL() : null };
+    } else {
+      const draws = {};
+      for (const [n, sf] of Object.entries(o.surfaces)) if (sf.hasContent) draws[n] = sf.canvas.toDataURL();
+      this.clipboard = { kind: 'furniture', type: o.type, tone: o.tone, rot: o.rot, scale: o.scale, state: JSON.parse(JSON.stringify({ ...o.state, track: null })), draws };
+    }
+    sfx.pick();
+    this.app.ui.toast('コピーしました。Ctrl+V で照準（カーソル）の場所に貼り付けます', 2000);
+  }
+
+  // 貼り付け：照準（カーソル）が指している場所に置く
+  async paste(ndc) {
+    const c = this.clipboard;
+    if (!c) { this.app.ui.toast('先にコピー（Ctrl+C）してください', 1600); return; }
+    const w = this.app.world;
+    const probe = c.kind === 'image' ? { kind: 'image', w: c.w, h: c.h } : { kind: 'furniture', def: CATALOG_BY_ID[c.type] };
+    const hits = this.app.pickAll(ndc);
+    const mode = c.kind === 'image' || probe.def.mount === 'small' ? 'first' : 'pass';
+    const isImg = h => h.target.type === 'surface' && h.target.surface.kind === 'image';
+    const k = hits.findIndex(h => !isImg(h));
+    const h = findHost(this.app, hits, probe, mode) || (c.kind === 'image' && k > 0 ? findHost(this.app, hits.slice(k), probe, mode) : null);
+    if (!h) { sfx.error(); this.app.ui.toast('ここには貼り付けられません'); return; }
+    const host = h.target.surface, lp = host.worldToLocal(h.hit.point);
+    let copy;
+    if (c.kind === 'image') {
+      copy = await w.addImage({ isText: c.isText, isSticky: c.isSticky, src: c.src, host, x: lp.x, y: lp.y, rot: c.rot, w: c.w, h: c.h, scale: c.scale, draw: c.draw });
+    } else {
+      copy = w.addFurniture({ type: c.type, tone: c.tone, host, x: lp.x, y: lp.y, rot: c.rot, scale: c.scale, state: c.state });
+      for (const [n, d] of Object.entries(c.draws || {})) if (copy.surfaces[n]) await copy.surfaces[n].loadData(d);
+    }
+    let bundle = null;
+    this.app.history.push({
+      undo: () => { bundle = w.removeObject(copy); this.deselectIf(copy); },
+      redo: () => { if (bundle) w.restoreObject(bundle); },
+    });
+    this.setSelected(copy);
+    this.app.markDirty();
+    sfx.place();
+  }
+
   async duplicateSelected() {
     const o = this.selected; if (!o) return;
     const w = this.app.world;
