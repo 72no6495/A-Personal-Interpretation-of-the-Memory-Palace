@@ -468,3 +468,5 @@ body.touch #tool-panel > *, body.touch #tool-panel .tp-group > * { flex-shrink: 
 .mail-text span { font-size: 11.5px; color: var(--sub); }
 .mail-empty { color: var(--sub); font-size: 13px; }
 .send-modal .note-label input { display: block; width: 100%; }
+/* 「色を変える」ボタンの、今の色の小さな丸 */
+.tone-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1px solid rgba(0,0,0,.15); }
