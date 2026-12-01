@@ -404,4 +404,7 @@ body.touch .tool-btn span { white-space: nowrap; font-size: 10px; letter-spacing
 @keyframes keyblink { 50% { opacity: .6; } }
 .keys-modal .row { position: sticky; bottom: -18px; background: #fff; padding: 10px 0 4px; }
 
-.tp-val { font-size: 12px; color: var(--sub); white-space: nowrap; padding: 0 2px; }
+.tp-val { font-size: 12px; color: var(--sub); white-space: nowrap; padding: 0 2px; flex-shrink: 0; }
+/* スマホ：パネルの項目は縮めずに横へ並べ、はみ出した分は横にスクロールする（文字が隠れないように） */
+body.touch #tool-panel > *, body.touch #tool-panel .tp-group > * { flex-shrink: 0; }
+#tool-panel .tp-group > .chip, #tool-panel .tp-label { white-space: nowrap; }

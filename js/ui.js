@@ -664,7 +664,7 @@ export class UI {
             chip('左', false, () => tools.tiltSelected('y', -1)), chip('右', false, () => tools.tiltSelected('y', 1)),
             el('span', 'tp-val', `${deg(o.state.tiltX)} / ${deg(o.state.tiltY)}`));
           group(label('高さ'), chip('下げる', false, () => tools.liftSelected(-1)), chip('上げる', false, () => tools.liftSelected(1)),
-            el('span', 'tp-val', o.state.lift ? `+${Math.round(o.state.lift * 100)}cm 浮かせて固定` : '置いた面の上'));
+            el('span', 'tp-val', o.state.lift ? `+${Math.round(o.state.lift * 100)}cm` : '面の上'));
           if (o.state.tiltX || o.state.tiltY || o.state.lift) group(chip('水平・元の高さに戻す', false, () => tools.resetPoseSelected()));
           if (PRIM_DIMS[o.type]) {
             const dm = primDims(o.type, o.state), use = PRIM_DIMS[o.type].use;

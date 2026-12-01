@@ -600,9 +600,13 @@ const BUILDERS = {
       const eye = new THREE.Group(); eye.position.set(sx * 0.0108, 0.006, 0.0172); eye.rotation.y = sx * 0.42; head.add(eye);
       if (look.eyes === 'round' || look.eyes === 'sleepy') {
         eye.add(sphere(0.0078, white, 0, 0, 0, 18));
-        eye.add(sphere(0.0039, black, 0, look.eyes === 'sleepy' ? -0.0012 : 0.0004, 0.0058, 14));
-        if (look.eyes === 'round') eye.add(sphere(0.0012, white, 0.0013, 0.0019, 0.0092, 8)); // ハイライト
-        else { // 上半分を覆うまぶた
+        if (look.eyes === 'round') {
+          eye.add(sphere(0.0039, black, 0, 0.0004, 0.0058, 14));
+          eye.add(sphere(0.0012, white, 0.0013, 0.0019, 0.0092, 8)); // ハイライト
+        } else {
+          // ねむそうな目：黒目は白目の表面に沿った平たい円にして、まぶたの下に半分隠す（飛び出さないように）
+          const pupil = sphere(0.0029, black, 0, -0.0031, 0.0069, 16); pupil.scale.z = 0.4; eye.add(pupil);
+          // 上半分を覆うまぶた
           const lid = new THREE.Mesh(new THREE.SphereGeometry(0.0083, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), headM);
           lid.rotation.x = 0.5; eye.add(lid);
         }
