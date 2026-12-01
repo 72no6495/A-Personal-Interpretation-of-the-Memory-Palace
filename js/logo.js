@@ -27,7 +27,7 @@ export class TitleLogo {
   setBird(entry) {
     if (!this.renderer) return;
     if (this.bird) { this.pivot.remove(this.bird.group); this.bird.group.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
-    const built = buildModel('drinkingbird', (entry && entry.tone) || 'oak', entry ? { bird: entry.bird, seed: entry.seed } : {});
+    const built = buildModel('drinkingbird', (entry && entry.tone) || 'oak', entry ? { bird: { ...entry.bird, name: '' }, seed: entry.seed } : {}); // 名前（ネームプレート）は出さない
     this.bird = built;
     const box = built.bounds, c = box.getCenter(new THREE.Vector3());
     built.group.position.set(-c.x, -c.y, -c.z);
@@ -36,10 +36,6 @@ export class TitleLogo {
     const dist = (h * 0.56) / Math.tan(THREE.MathUtils.degToRad(15));
     this.camera.position.set(0, h * 0.12, dist);
     this.camera.lookAt(0, h * 0.02, 0);
-    // 名前があれば、ロゴの下に小さく
-    let cap = this.container.querySelector('.logo-name');
-    if (!cap) { cap = document.createElement('div'); cap.className = 'logo-name'; this.container.appendChild(cap); }
-    cap.textContent = entry && entry.bird && entry.bird.name ? entry.bird.name : '';
   }
 
   // タイトル画面が見えているあいだだけ描く
