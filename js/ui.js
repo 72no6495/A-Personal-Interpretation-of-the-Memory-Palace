@@ -2,7 +2,7 @@ import * as THREE from './lib/three.module.min.js';
 // 画面・HUD・パネル・モーダル
 import { settings, saveSettings, resetSettings, isTouchDevice } from './settings.js';
 import { PEN_COLORS, SHAPES, FONTS, TOOL_ORDER, TOOL_INFO } from './tools.js';
-import { CATALOG, TONES, TONE_KEYS, MOUNT_NAMES, currentMonth, tonesFor } from './furniture.js';
+import { CATALOG, TONES, TONE_KEYS, MOUNT_NAMES, CATALOG_TABS, tabOf, PRIM_DIMS, primDims, currentMonth, tonesFor } from './furniture.js';
 import { isNoteType } from './notes.js';
 import { BIRD_COLORS, BIRD_KINDS, BIRD_ROWS, BIRD_DEFAULT, BirdEditor, randomLook, hexOf } from './bird.js';
 import { TRACKS } from './music.js';
@@ -551,7 +551,7 @@ export class UI {
     const group = (...kids) => { const g = el('div', 'tp-group'); kids.forEach(k => k && g.appendChild(k)); p.appendChild(g); return g; };
     const sep = () => p.appendChild(el('div', 'tp-sep'));
     const label = t => el('span', 'tp-label', t);
-    const chip = (text, on, fn, cls = '') => { const b = el('button', 'chip ' + cls + (on ? ' on' : ''), text); b.onclick = () => { sfx.click(); fn(); }; return b; };
+    const chip = (text, on, fn, cls = '') => { const b = el('button', 'chip ' + cls + (on ? ' on' : ''), text); if (cls.includes('disabled')) b.disabled = true; b.onclick = () => { sfx.click(); fn(); }; return b; };
     const slider = (min, max, value, fmt, onInput, log = false) => {
       const r = el('input', 'tp-range'); r.type = 'range';
       const toS = v => log ? (Math.log(v) - Math.log(min)) / (Math.log(max) - Math.log(min)) * 100 : (v - min) / (max - min) * 100;
@@ -585,6 +585,13 @@ export class UI {
       group(label('太さ'), ...slider(0.15, 15, st.penSize, v => v < 1 ? v.toFixed(2) + 'cm' : v.toFixed(1) + 'cm', v => { st.penSize = v; }, true));
       group(label('濃さ'), ...slider(0.1, 1, st.opacity, v => Math.round(v * 100) + '%', v => { st.opacity = v; }));
       group(label('補正'), ...slider(0, 0.9, st.smoothing, v => Math.round(v * 100) + '%', v => { st.smoothing = v; }));
+      if (st.shape === 'air') {
+        // 浮遊モード：空中に描く。描いた線には当たり判定がないので、消すのはここから
+        sep();
+        group(label('距離'), ...slider(0.3, 4, st.airDist, v => v.toFixed(2) + 'm', v => { st.airDist = v; }));
+        const w = this.app.world, n = w ? w.airStrokes.size : 0;
+        group(chip('最後の浮遊線を消す', false, () => this.app.removeAirStrokes(false), n ? '' : 'disabled'), chip('浮遊線をすべて消す', false, () => this.app.removeAirStrokes(true), n ? '' : 'disabled'));
+      }
     } else if (name === 'eraser') {
       group(label('太さ'), ...slider(0.5, 60, st.eraserSize, v => v.toFixed(1) + 'cm', v => { st.eraserSize = v; }, true));
       group(label(isTouchDevice ? '面の正面を向くと消しやすくなります' : 'Shift: 直線で消す ／ ホイール: 太さ'));
@@ -606,15 +613,29 @@ export class UI {
       }
       if (!it.pending || !it.pending.sticky) group(label('大きさ'), ...slider(0.15, 4, st.imageSize, v => v.toFixed(2) + 'm', v => { st.imageSize = v; }, true));
       if (it.pending) {
-        if (isTouchDevice) group(chip('照準の位置に貼る', true, () => it.place()));
+        group(chip('照準の位置に貼る' + (isTouchDevice || !labelOf('place', 1) ? '' : `（${labelOf('place', 1)}）`), true, () => { it.hover({ x: 0, y: 0 }); it.place(); }));
         group(label(isTouchDevice ? '貼りたい場所をタップ' : '貼りたい場所をクリック'));
       }
     } else if (name === 'furniture') {
       this.buildCatalog(p);
     } else if (name === 'hand') {
       const o = tools.selected;
+      const multiChip = () => isTouchDevice ? chip(tools.multiMode ? '複数選択中' : '複数選択', tools.multiMode, () => { tools.multiMode = !tools.multiMode; this.toast(tools.multiMode ? 'タップで選択に足す・外す' : '複数選択を終えました', 1500); this.updateToolPanel(); }) : null;
       if (!o) {
-        group(label(isTouchDevice ? 'タップで選択／選択中のものはドラッグで移動／ドアをタップで退出' : 'クリックで選択・ドラッグで移動／ドアをクリックで退出'));
+        group(label(isTouchDevice ? 'タップで選択／選択中のものはドラッグで移動／ドアをタップで退出' : 'クリックで選択・ドラッグで移動・Shift＋クリックで複数選択／ドアをクリックで退出'));
+        if (isTouchDevice) group(multiChip());
+      } else if (tools.multi.length) {
+        // 複数選んでいるとき：まとめて動かす・グループ・複製・削除
+        const sel = tools.selection, grouped = sel.some(x => tools.groupOf(x));
+        const allOneGroup = grouped && sel.every(x => tools.groupOf(x) && tools.groupOf(x) === tools.groupOf(sel[0]));
+        group(el('span', 'sel-title', `${sel.length} 個を選択中${allOneGroup ? '（グループ）' : ''}`));
+        sep();
+        group(label(isTouchDevice ? 'ドラッグでまとめて移動' : 'ドラッグでまとめて移動'));
+        group(chip('上の物も選ぶ', false, () => tools.selectContents()), multiChip());
+        group(allOneGroup ? chip('グループを解除', false, () => tools.ungroupSelected()) : chip('グループにする', false, () => tools.groupSelected()), grouped && !allOneGroup ? chip('グループを解除', false, () => tools.ungroupSelected()) : null);
+        sep();
+        group(chip('まとめて複製', false, () => tools.duplicateSelected()), chip('まとめて削除', false, () => tools.deleteSelected(), 'danger'));
+        group(chip('選択解除', false, () => tools.setSelected(null)));
       } else {
         const title = o.kind === 'image' ? (o.isText ? '文字' : o.isSticky ? '付箋' : '画像') : o.def.name;
         group(el('span', 'sel-title', title));
@@ -634,6 +655,25 @@ export class UI {
         }
         sep();
         const world = this.app.world;
+        // 角度・高さ（空中に固定）、オブジェクトの寸法
+        if (o.kind === 'furniture') {
+          const deg = v => Math.round((v || 0) * 180 / Math.PI) + '°';
+          group(label('傾き'), chip('前', false, () => tools.tiltSelected('x', 1)), chip('後', false, () => tools.tiltSelected('x', -1)),
+            chip('左', false, () => tools.tiltSelected('y', -1)), chip('右', false, () => tools.tiltSelected('y', 1)),
+            el('span', 'tp-val', `${deg(o.state.tiltX)} / ${deg(o.state.tiltY)}`));
+          group(label('高さ'), chip('下げる', false, () => tools.liftSelected(-1)), chip('上げる', false, () => tools.liftSelected(1)),
+            el('span', 'tp-val', o.state.lift ? `+${Math.round(o.state.lift * 100)}cm 浮かせて固定` : '置いた面の上'));
+          if (o.state.tiltX || o.state.tiltY || o.state.lift) group(chip('水平・元の高さに戻す', false, () => tools.resetPoseSelected()));
+          if (PRIM_DIMS[o.type]) {
+            const dm = primDims(o.type, o.state), use = PRIM_DIMS[o.type].use;
+            const names = { w: o.type === 'rod' || o.type === 'cylinder' || o.type === 'cone' || o.type === 'ring' ? '太さ' : '幅', h: o.type === 'rod' ? '長さ' : o.type === 'plank' || o.type === 'ring' ? '厚み' : '高さ', d: '奥行' };
+            if (o.type === 'ring') names.w = '直径';
+            for (const k of use) group(label(names[k]), chip('−', false, () => tools.resizeSelected(k, -1)), el('span', 'tp-val', Math.round(dm[k] * 1000) / 10 + 'cm'), chip('＋', false, () => tools.resizeSelected(k, 1)));
+          }
+          sep();
+        }
+        // 座る
+        if (o.kind === 'furniture' && this.app.seatOf(o)) { group(chip('座る', false, () => this.app.sitOn(o))); sep(); }
         // 水飲み鳥の見た目
         if (o.kind === 'furniture' && o.type === 'drinkingbird') { group(chip('見た目を変える', false, () => this.openBirdEditor(o))); sep(); }
         // ノートと本棚
@@ -677,6 +717,7 @@ export class UI {
         }
         const hasDraw = o.kind === 'image' || Object.keys(o.surfaces).length > 0;
         group(chip('複製', false, () => tools.duplicateSelected()), hasDraw ? chip('描いた線を消す', false, () => tools.clearSelectedDrawing()) : null, chip('削除', false, () => tools.deleteSelected(), 'danger'));
+        group(this.app.world.collectTree(o).length > 1 ? chip('上の物も選ぶ', false, () => tools.selectContents()) : null, multiChip(), tools.groupOf(o) ? chip('グループを解除', false, () => tools.ungroupSelected()) : null);
         group(chip('選択解除', false, () => tools.setSelected(null)));
       }
     }
@@ -688,7 +729,7 @@ export class UI {
     const ft = tools.tools.furniture;
     const wrap = document.createElement('div'); wrap.id = 'catalog';
     const tabs = document.createElement('div'); tabs.className = 'cat-tabs';
-    for (const m of ['floor', 'wall', 'ceiling', 'small']) {
+    for (const m of CATALOG_TABS) {
       const b = document.createElement('button');
       b.className = 'chip' + (this.catalogMount === m ? ' on' : '');
       b.textContent = MOUNT_NAMES[m];
@@ -711,14 +752,13 @@ export class UI {
       const rl = document.createElement('button'); rl.className = 'chip'; rl.textContent = '回転'; rl.title = 'R / 右クリック / ホイール';
       rl.onclick = () => ft.rotate(1);
       tabs.appendChild(rl);
-      if (isTouchDevice) {
-        const pl = document.createElement('button'); pl.className = 'chip on'; pl.textContent = '照準の位置に置く';
-        pl.onclick = () => { ft.hover({ x: 0, y: 0 }); ft.place(); };
-        tabs.appendChild(pl);
-      }
+      // 照準（画面の中心）の位置に置く（スマホ・PC）
+      const pl = document.createElement('button'); pl.className = 'chip on'; pl.textContent = '照準の位置に置く' + (isTouchDevice || !labelOf('place', 1) ? '' : `（${labelOf('place', 1)}）`);
+      pl.onclick = () => { ft.hover({ x: 0, y: 0 }); ft.place(); };
+      tabs.appendChild(pl);
     }
     const grid = document.createElement('div'); grid.className = 'cat-grid';
-    for (const c of CATALOG.filter(c => c.mount === this.catalogMount && !c.hidden)) {
+    for (const c of CATALOG.filter(c => tabOf(c) === this.catalogMount && !c.hidden)) {
       const b = document.createElement('button');
       b.className = 'cat-item' + (st.furnitureType === c.id ? ' on' : '');
       const img = document.createElement('img'); img.alt = '';

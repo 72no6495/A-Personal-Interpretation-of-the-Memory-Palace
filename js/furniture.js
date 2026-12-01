@@ -521,6 +521,18 @@ const BUILDERS = {
   notecaseW: (t, p) => noteCase('notecaseW', t, p),
   notecaseS: (t, p) => noteCase('notecaseS', t, p),
 
+  // ---------- オブジェクト（自作用の簡単な形） ----------
+  plank: (t, p) => prim('plank', t, p),
+  rod: (t, p) => prim('rod', t, p),
+  cube: (t, p) => prim('cube', t, p),
+  ball: (t, p) => prim('ball', t, p),
+  cylinder: (t, p) => prim('cylinder', t, p),
+  cone: (t, p) => prim('cone', t, p),
+  pyramid: (t, p) => prim('pyramid', t, p),
+  prism: (t, p) => prim('prism', t, p),
+  ring: (t, p) => prim('ring', t, p),
+  arch: (t, p) => prim('arch', t, p),
+
   gramophone(t, props) {
     const m = M(t), brass = M(0xc9a35a), dark = M(0x1d1d1f), g = group();
     g.add(box(0.3, 0.12, 0.3, m, 0, 0.06, 0));
@@ -856,6 +868,51 @@ function mulberry(a) {
   return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
 
+// ---------- オブジェクト ----------
+// 寸法（m）：w 幅（x）・h 高さ（y）・d 奥行（z）。use にない寸法は変えられない
+export const PRIM_DIMS = {
+  plank: { w: 0.6, h: 0.03, d: 0.4, use: 'whd' },
+  rod: { w: 0.04, h: 1.0, use: 'wh' },
+  cube: { w: 0.4, h: 0.4, d: 0.4, use: 'whd' },
+  ball: { w: 0.3, h: 0.3, d: 0.3, use: 'whd' },
+  cylinder: { w: 0.4, h: 0.4, use: 'wh' },
+  cone: { w: 0.3, h: 0.4, use: 'wh' },
+  pyramid: { w: 0.4, h: 0.35, d: 0.4, use: 'whd' },
+  prism: { w: 0.4, h: 0.35, d: 0.4, use: 'whd' },
+  ring: { w: 0.4, h: 0.05, use: 'wh' },
+  arch: { w: 0.6, h: 0.5, d: 0.1, use: 'whd' },
+};
+export function primDims(type, props = {}) {
+  const def = PRIM_DIMS[type], d = { ...def, ...((props && props.dims) || {}) };
+  if (!def.use.includes('d')) d.d = d.w;
+  return d;
+}
+function prim(type, t, props) {
+  const m = M(t), g = group(), { w, h, d } = primDims(type, props);
+  const surfaces = [];
+  const topS = (sw, sd, y) => surfaces.push(top('top', Math.max(0.02, sw), Math.max(0.02, sd), y + 0.0001, 0, 0, { label: '上の面' }));
+  if (type === 'plank' || type === 'cube') { g.add(box(w, h, d, m, 0, h / 2, 0)); topS(w - 0.004, d - 0.004, h); }
+  else if (type === 'rod') g.add(cyl(w / 2, w / 2, h, m, 0, h / 2, 0, 20));
+  else if (type === 'cylinder') { g.add(cyl(w / 2, w / 2, h, m, 0, h / 2, 0, 40)); topS(w * 0.7, w * 0.7, h); }
+  else if (type === 'cone') g.add(cyl(0.0005, w / 2, h, m, 0, h / 2, 0, 40));
+  else if (type === 'ball') { const b = sphere(0.5, m, 0, 0.5, 0, 32); b.scale.set(w, h, d); b.position.y = h / 2; g.add(b); }
+  else if (type === 'pyramid') { const py = new THREE.Mesh(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4), m); py.rotation.y = Math.PI / 4; py.scale.set(w, h, d); py.position.y = h / 2; g.add(py); }
+  else if (type === 'prism') {
+    const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(0, h); sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }); geo.translate(0, 0, -d / 2);
+    g.add(new THREE.Mesh(geo, m));
+  } else if (type === 'ring') {
+    const tor = new THREE.Mesh(new THREE.TorusGeometry((w - h) / 2, h / 2, 16, 48), m); tor.rotation.x = Math.PI / 2; tor.position.y = h / 2; g.add(tor);
+  } else if (type === 'arch') {
+    const th = Math.min(w, h) * 0.2;
+    const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(-w / 2, h - w / 2); sh.absarc(0, h - w / 2, w / 2, Math.PI, 0, true); sh.lineTo(w / 2, 0); sh.lineTo(w / 2 - th, 0); sh.lineTo(w / 2 - th, h - w / 2);
+    sh.absarc(0, h - w / 2, w / 2 - th, 0, Math.PI, false); sh.lineTo(-w / 2 + th, 0); sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 24 }); geo.translate(0, 0, -d / 2);
+    g.add(new THREE.Mesh(geo, m));
+  }
+  return { group: g, surfaces };
+}
+
 // ---------- ノート ----------
 // 閉じていれば表紙に見出し、開いていれば見開きのページを表示する
 function noteModel(kindKey, t, props = {}) {
@@ -987,6 +1044,18 @@ export const CATALOG = [
   { id: 'fan', name: 'シーリングファン', mount: 'ceiling', tone: 'white' },
   { id: 'sign', name: '吊り看板', mount: 'ceiling', tone: 'oak', note: '両面に描ける' },
 
+  // オブジェクト：組み合わせて家具を自作する（寸法・角度・高さを変えられる）
+  { id: 'plank', name: '板', mount: 'small', tab: 'object', tone: 'oak', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true, note: '上に物を置ける' },
+  { id: 'rod', name: '棒', mount: 'small', tab: 'object', tone: 'gray', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true },
+  { id: 'cube', name: '箱', mount: 'small', tab: 'object', tone: 'white', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true, note: '上に物を置ける' },
+  { id: 'cylinder', name: '円柱', mount: 'small', tab: 'object', tone: 'white', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true, note: '上に物を置ける' },
+  { id: 'ball', name: '球', mount: 'small', tab: 'object', tone: 'sky', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true },
+  { id: 'cone', name: '円すい', mount: 'small', tab: 'object', tone: 'mustard', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true },
+  { id: 'pyramid', name: '四角すい', mount: 'small', tab: 'object', tone: 'wine', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true },
+  { id: 'prism', name: '三角柱', mount: 'small', tab: 'object', tone: 'forest', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true },
+  { id: 'ring', name: '輪', mount: 'small', tab: 'object', tone: 'navy', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true },
+  { id: 'arch', name: 'アーチ', mount: 'small', tab: 'object', tone: 'cream', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, prim: true },
+
   { id: 'gramophone', name: 'グラモフォン', mount: 'small', tone: 'walnut', note: '音楽を再生できる' },
   { id: 'drinkingbird', name: '水飲み鳥', mount: 'small', tone: 'oak', note: 'コップとセット・見た目を変えられる' },
   // 単体のコップは以前の宮殿を開くためだけに残す（カタログには出さない）
@@ -1012,7 +1081,9 @@ export const CATALOG = [
 ];
 export const CATALOG_BY_ID = Object.fromEntries(CATALOG.map(c => [c.id, c]));
 
-export const MOUNT_NAMES = { floor: '床', wall: '壁', ceiling: '天井', small: '小物' };
+export const MOUNT_NAMES = { floor: '床', wall: '壁', ceiling: '天井', small: '小物', object: 'オブジェクト' };
+export const CATALOG_TABS = ['floor', 'wall', 'ceiling', 'small', 'object'];
+export const tabOf = c => c.tab || c.mount;
 
 // 家具モデルを生成（model 座標）
 export function buildModel(type, toneKey, props = {}) {

@@ -25,6 +25,9 @@ export class Palace {
     this.surfaces = new Map();
     this.furniture = new Map();
     this.images = new Map();
+    // 空中に描いた線（浮遊モード）。当たり判定はない
+    this.airStrokes = new Map();
+    this.airGroup = new THREE.Group(); this.airGroup.name = 'air-strokes';
     this.dirty = false;
     this.stats = { visits: 0, timeMs: 0, strokes: 0 }; // 訪れた回数・過ごした時間・描いた線
     this._colliders = null;
@@ -47,6 +50,7 @@ export class Palace {
     const p = new THREE.PointLight(0xffffff, 3.2, 0, 1.4);
     p.position.set(0, ROOM.H - 0.4, 0);
     this.scene.add(p);
+    this.scene.add(this.airGroup);
   }
 
   buildRoom() {
@@ -173,6 +177,7 @@ export class Palace {
         this.surfaces.set(s.key, s);
       }
       if (s) {
+        s.resize(spec.w, spec.h);
         s.group.position.set(...spec.pos);
         s.group.rotation.set(...spec.rot);
         (spec.parent && furn.parts[spec.parent] ? furn.parts[spec.parent].obj : inner).add(s.group);
@@ -295,8 +300,10 @@ export class Palace {
     }
     obj.host = host; obj.x = c.x; obj.y = c.y; obj.rot = rot; obj.scale = scale;
     const z = obj.kind === 'image' ? 0.0035 + ((obj.layer || 0) % 24) * 0.0009 : 0;
-    obj.root.position.set(c.x, c.y, z);
-    obj.root.rotation.set(0, 0, rot);
+    // 家具は空中に浮かせたり（lift）、傾けたり（tiltX：前後、tiltY：左右）できる
+    const st = obj.kind === 'furniture' ? obj.state : null;
+    obj.root.position.set(c.x, c.y, z + ((st && st.lift) || 0));
+    obj.root.rotation.set((st && st.tiltX) || 0, (st && st.tiltY) || 0, rot, 'ZXY');
     obj.root.scale.setScalar(scale);
     obj.root.updateMatrixWorld(true);
     this._colliders = null;
@@ -375,6 +382,26 @@ export class Palace {
     this.dirty = true;
   }
 
+  // ---------- 空中の線（浮遊モード） ----------
+  // data: { id, color, size(m), alpha, points: [x,y,z, x,y,z, ...] }
+  addAirStroke(data) {
+    const mesh = buildAirMesh(data);
+    if (!mesh) return null;
+    this.airGroup.add(mesh);
+    this.airStrokes.set(data.id, { data, mesh });
+    this.dirty = true;
+    return mesh;
+  }
+  removeAirStroke(id) {
+    const a = this.airStrokes.get(id);
+    if (!a) return null;
+    this.airGroup.remove(a.mesh);
+    a.mesh.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+    this.airStrokes.delete(id);
+    this.dirty = true;
+    return a.data;
+  }
+
   // ---------- 当たり判定 ----------
   colliders() {
     if (!this._colliders) {
@@ -382,7 +409,7 @@ export class Palace {
       for (const f of this.furniture.values()) {
         if (f.def.collide && f.host && f.host.key === 'floor') {
           const b = new THREE.Box3().setFromObject(f.inner);
-          if (b.max.y > 0.15) this._colliders.push(b);
+          if (b.max.y > 0.15 && b.min.y < 1.5) this._colliders.push(b); // 頭より上に浮かせた物はぶつからない
         }
       }
     }
@@ -442,12 +469,13 @@ export class Palace {
     }
     const images = [];
     for (const im of this.images.values()) {
-      images.push({ id: im.id, host: im.host.key, x: r4(im.x), y: r4(im.y), rot: r4(im.rot), scale: r4(im.scale), w: im.w, h: im.h, src: im.src, layer: im.layer || 0, draw: im.surface.toData(), isText: !!im.isText, isSticky: !!im.isSticky });
+      images.push({ group: im.group || null, id: im.id, host: im.host.key, x: r4(im.x), y: r4(im.y), rot: r4(im.rot), scale: r4(im.scale), w: im.w, h: im.h, src: im.src, layer: im.layer || 0, draw: im.surface.toData(), isText: !!im.isText, isSticky: !!im.isSticky });
     }
     images.sort((a, b) => a.layer - b.layer);
     return {
       version: 1, id: this.id, name: this.name, created: this.created, updated: Date.now(), ppm: this.ppm,
       player: player || null, stats: { ...this.stats, timeMs: Math.round(this.stats.timeMs) }, surfaces, furniture, images,
+      air: [...this.airStrokes.values()].map(a => ({ ...a.data, points: a.data.points.map(v => Math.round(v * 1000) / 1000) })),
     };
   }
 
@@ -476,12 +504,14 @@ export class Palace {
       if (next.length === pending.length) break;
       pending = next;
     }
+    for (const a of data.air || []) { try { p.addAirStroke(a); } catch (e) { console.warn(e); } }
     onProgress && onProgress(0.5);
     for (const im of data.images || []) {
       const host = p.surfaces.get(im.host);
       if (!host) continue;
       try {
-        await p.addImage({ id: im.id, src: im.src, host, x: im.x, y: im.y, rot: im.rot, w: im.w, h: im.h, draw: im.draw, scale: im.scale || 1, isText: !!im.isText, isSticky: !!im.isSticky });
+        const o = await p.addImage({ id: im.id, src: im.src, host, x: im.x, y: im.y, rot: im.rot, w: im.w, h: im.h, draw: im.draw, scale: im.scale || 1, isText: !!im.isText, isSticky: !!im.isSticky });
+        if (im.group) o.group = im.group;
       } catch (e) { console.warn(e); }
     }
     await Promise.all(jobs.map(j => j.catch(e => console.warn(e))));
@@ -498,3 +528,25 @@ export class Palace {
 
 function easeOut(t) { return 1 - Math.pow(1 - t, 2); }
 function r4(v) { return Math.round(v * 10000) / 10000; }
+
+// 空中の線の形：なめらかな管（両端は丸く）。当たり判定はつけない
+export function buildAirMesh(d) {
+  const P = d.points || [];
+  if (P.length < 3) return null;
+  const pts = [];
+  for (let i = 0; i + 2 < P.length; i += 3) pts.push(new THREE.Vector3(P[i], P[i + 1], P[i + 2]));
+  const r = Math.max(0.0008, (d.size || 0.008) / 2);
+  const mat = new THREE.MeshLambertMaterial({ color: d.color || '#2b2b2e', transparent: (d.alpha ?? 1) < 1, opacity: d.alpha ?? 1, emissive: new THREE.Color(d.color || '#2b2b2e'), emissiveIntensity: 0.25 });
+  const g = new THREE.Group();
+  if (pts.length >= 2) {
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    const seg = Math.min(1200, Math.max(8, pts.length * 3));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, seg, r, 8, false), mat));
+  }
+  for (const e of pts.length >= 2 ? [pts[0], pts[pts.length - 1]] : [pts[0]]) {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat); cap.position.copy(e); g.add(cap);
+  }
+  g.userData.air = d.id;
+  disableRaycast(g);
+  return g;
+}

@@ -385,7 +385,13 @@ export class Input {
       tool_text: () => t.select('text'), tool_image: () => t.select('image'), tool_furniture: () => t.select('furniture'),
       think: () => app.enterThink(),
       prevTool: () => t.cycle(-1), nextTool: () => t.cycle(1),
-      interact: () => t.tools.hand.tap(ndc()),
+      interact: () => {
+        // 座っていれば立ち上がる。椅子などを指していれば座る。ほかは手でタップしたのと同じ
+        if (app.player.seat) { app.player.standUp(app.world.colliders()); return; }
+        const n = ndc(), hit = app.pickAt(n), obj = t.tools.hand.resolve(hit);
+        if (obj && app.seatOf(obj) && !t.tools.hand.partAt(hit, obj)) app.sitOn(obj);
+        else t.tools.hand.tap(n);
+      },
       undo: () => app.undo(), redo: () => app.redo(),
       copy: () => t.copySelected(), paste: () => t.paste(ndc()),
       duplicate: () => t.duplicateSelected(),
@@ -401,6 +407,21 @@ export class Input {
       photo: () => app.photo.enter(), music: () => app.toggleMusic(),
       fullscreen: () => app.ui.toggleFullscreen(),
       save: () => app.save(true), backup: () => app.createBackup(),
+      place: () => {
+        if (t.current === 'furniture' && t.state.furnitureType) { t.tools.furniture.hover(CENTER); t.tools.furniture.place(); }
+        else if (t.current === 'image' && t.tools.image.pending) { t.tools.image.hover(CENTER); t.tools.image.place(); }
+        else app.ui.toast('家具ツールで家具を選ぶと、照準の位置に置けます', 1800);
+      },
+      scaleUp: () => t.scaleSelected(1.12), scaleDown: () => t.scaleSelected(1 / 1.12),
+      openClose: () => { const o = t.selected, w = app.world; if (o && w.isOpenable(o)) { const op = w.anyOpen(o); w.setAllOpen(o, !op); (op ? sfx.closeDrawer : sfx.openDrawer).call(sfx); app.markDirty(); app.ui.onSelectionChange(o); } },
+      light: () => { const o = t.selected, w = app.world; if (o && w.hasLight(o)) { w.setLight(o, o.state.light === false); (o.state.light ? sfx.lightOn : sfx.lightOff).call(sfx); app.markDirty(); app.ui.onSelectionChange(o); } },
+      tiltForward: () => t.tiltSelected('x', 1), tiltBack: () => t.tiltSelected('x', -1),
+      tiltLeft: () => t.tiltSelected('y', -1), tiltRight: () => t.tiltSelected('y', 1),
+      liftUp: () => t.liftSelected(1), liftDown: () => t.liftSelected(-1), resetPose: () => t.resetPoseSelected(),
+      selectContents: () => { if (t.selected) t.selectContents(); },
+      group: () => t.groupSelected(), ungroup: () => t.ungroupSelected(),
+      clearDrawing: () => { if (t.selected) t.clearSelectedDrawing(); },
+      sit: () => { if (app.player.seat) app.player.standUp(app.world.colliders()); else if (t.selected && app.seatOf(t.selected)) app.sitOn(t.selected); else { const o = t.tools.hand.resolve(app.pickAt(ndc())); if (o && app.seatOf(o)) app.sitOn(o); } },
     };
     if (A[id]) A[id]();
   }

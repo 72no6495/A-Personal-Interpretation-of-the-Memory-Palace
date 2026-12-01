@@ -9,7 +9,7 @@ import { applyVolumes } from './audio.js';
 import { sfx } from './audio.js';
 import { disableRaycast } from './world.js';
 import { PEN_COLORS } from './tools.js';
-import { CATALOG, MOUNT_NAMES } from './furniture.js';
+import { CATALOG, MOUNT_NAMES, CATALOG_TABS, tabOf } from './furniture.js';
 import { TRACKS } from './music.js';
 import { BIRD_COLORS, BIRD_KINDS, BIRD_ROWS, BIRD_DEFAULT, BirdEditor, randomLook, hexOf } from './bird.js';
 import { TONES, TONE_KEYS } from './furniture.js';
@@ -761,6 +761,11 @@ export class XRMode {
         x.fillStyle = '#2b2b2e'; x.textAlign = 'center'; x.font = `500 32px ${font}`;
         x.fillText(`太さ ${st[key] < 1 ? st[key].toFixed(2) : st[key].toFixed(1)} cm`, 401, ry + 45);
         if (cur === 'pen') B(786, ry, 202, 90, st.smoothing > 0.2 ? '補正 あり' : '補正 なし', () => { st.smoothing = st.smoothing > 0.2 ? 0 : 0.35; });
+        // 浮遊モード：コントローラーの先の空中に描く
+        if (cur === 'pen') {
+          B(36, ry + 110, 300, 84, st.shape === 'air' ? '浮遊モード：オン' : '浮遊モード：オフ', () => { st.shape = st.shape === 'air' ? 'free' : 'air'; }, { on: st.shape === 'air' });
+          if (st.shape === 'air') B(348, ry + 110, 300, 84, '最後の浮遊線を消す', () => this.app.removeAirStrokes(false), { small: true, disabled: !this.app.world.airStrokes.size });
+        }
       } else if (cur === 'image') {
         const it = tools.tools.image, p = it.pending;
         B(36, cy, 300, 90, '写真を選ぶ', () => this.chooseImage(), { primary: !p });
@@ -781,8 +786,8 @@ export class XRMode {
         x.fillStyle = p ? '#4d8dff' : '#85858b'; x.textAlign = 'left'; x.font = `400 24px ${font}`;
         x.fillText(p ? '貼りたい場所をトリガーで選ぶと貼れます' : '写真を選ぶか、付箋の色を選んでください', 40, cy + 286);
       } else if (cur === 'furniture') {
-        ['floor', 'wall', 'ceiling', 'small'].forEach((m, i) => B(36 + i * 160, cy, 148, 70, MOUNT_NAMES[m], () => { this.catMount = m; this.catIndex = 0; this.selectCatalog(); }, { on: this.catMount === m }));
-        const list = CATALOG.filter(c => c.mount === this.catMount && !c.hidden);
+        CATALOG_TABS.forEach((m, i) => B(36 + i * 146, cy, 138, 70, MOUNT_NAMES[m], () => { this.catMount = m; this.catIndex = 0; this.selectCatalog(); }, { on: this.catMount === m }));
+        const list = CATALOG.filter(c => tabOf(c) === this.catMount && !c.hidden);
         const item = list[this.catIndex % list.length];
         B(36, cy + 90, 110, 170, '‹', () => { this.catIndex = (this.catIndex - 1 + list.length) % list.length; this.selectCatalog(); }, { big: true });
         B(632, cy + 90, 110, 170, '›', () => { this.catIndex = (this.catIndex + 1) % list.length; this.selectCatalog(); }, { big: true });
@@ -1005,7 +1010,7 @@ export class XRMode {
   }
 
   selectCatalog() {
-    const list = CATALOG.filter(c => c.mount === this.catMount && !c.hidden);
+    const list = CATALOG.filter(c => tabOf(c) === this.catMount && !c.hidden);
     const item = list[this.catIndex % list.length];
     const st = this.app.tools.state;
     st.furnitureType = item.id; st.furnitureTone = null; st.furnitureState = null; st.fromShelf = null;

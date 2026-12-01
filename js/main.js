@@ -395,6 +395,42 @@ class App {
     this.ui.refreshLockHint();
   }
 
+  // ---------- 座る ----------
+  // 座れる家具なら座面の面を返す（椅子・スツール・ソファ・ベッド）
+  seatOf(f) {
+    if (!f || f.kind !== 'furniture') return null;
+    return f.surfaces.seat || f.surfaces.mattress || null;
+  }
+  sitOn(f) {
+    const seat = this.seatOf(f);
+    if (!seat || this.xr.active) return;
+    if (this.player.seat) { this.player.standUp(this.world.colliders()); return; }
+    seat.group.updateMatrixWorld(true);
+    const c = seat.group.localToWorld(new THREE.Vector3(0, 0, 0));
+    // 座面の「手前」（家具の正面）を向く
+    const fwd = seat.group.localToWorld(new THREE.Vector3(0, -1, 0)).sub(c); fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, 1);
+    fwd.normalize();
+    // ソファ・ベッドは座面の手前寄りに座る
+    const big = f.type === 'sofa' || f.type === 'bed';
+    const sx = c.x + fwd.x * (big ? seat.height * 0.15 : 0.02), sz = c.z + fwd.z * (big ? seat.height * 0.15 : 0.02);
+    this.player.sitAt({ x: sx, z: sz, eye: c.y + 0.72, yaw: Math.atan2(-fwd.x, -fwd.z), furn: f });
+    this.tools.setSelected(null);
+    sfx.place();
+    this.ui.toast(isTouchDevice ? '座りました。移動スティックで立ち上がります' : '座りました。移動キーか Space で立ち上がります', 2400);
+  }
+
+  // 浮遊モードの線を消す（最後の1本／すべて）。元に戻せる
+  async removeAirStrokes(all) {
+    const w = this.world;
+    if (!w || !w.airStrokes.size) return;
+    if (all && !(await this.ui.confirm('浮遊線をすべて消す', `空中に描いた線（${w.airStrokes.size}本）をすべて消します。「元に戻す」で戻せます。`, '消す', true))) return;
+    const ids = all ? [...w.airStrokes.keys()] : [[...w.airStrokes.keys()].pop()];
+    const datas = ids.map(id => w.removeAirStroke(id)).filter(Boolean);
+    this.history.push({ undo: () => datas.forEach(d => w.addAirStroke(d)), redo: () => datas.forEach(d => w.removeAirStroke(d.id)) });
+    this.markDirty(); sfx.remove(); this.ui.updateToolPanel();
+  }
+
   // 音楽の再生・停止（キー）：鳴っていれば止め、止まっていれば近いグラモフォンで流す
   toggleMusic() {
     if (!this.world) return;

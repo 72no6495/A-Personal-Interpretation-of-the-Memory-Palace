@@ -28,6 +28,7 @@ export class Player {
 
   set(state) {
     if (!state) return;
+    this.seat = null;
     this.pos.set(state.x ?? 0, EYE, state.z ?? 2.4);
     this.yaw = state.yaw ?? 0;
     this.pitch = state.pitch ?? 0;
@@ -66,7 +67,37 @@ export class Player {
     if (!animate) { this.yaw = this.turn.yaw; this.pitch = this.turn.pitch; this.turn = null; this.apply(); }
   }
 
+  // 座る：座面の上で目の高さを下げ、前を向く。動こうとすると立ち上がる
+  sitAt(seat) {
+    this.seat = seat;
+    this.pos.x = seat.x; this.pos.z = seat.z;
+    this.vel.set(0, 0, 0);
+    this.face(seat.yaw, -0.08);
+    this.apply();
+  }
+  standUp(colliders) {
+    const s = this.seat;
+    if (!s) return;
+    this.seat = null;
+    // 座っていた家具の前へ出る
+    this.pos.x = s.x - Math.sin(s.yaw) * 0.55; this.pos.z = s.z - Math.cos(s.yaw) * 0.55;
+    if (colliders) this.collide(colliders);
+    this.apply();
+  }
+  face(yaw, pitch) { this.yaw = yaw; this.pitch = pitch; }
+
   update(dt, colliders) {
+    if (this.seat) {
+      if (this.move.x || this.move.y) { this.standUp(colliders); sfx.step(); }
+      else {
+        if (this.spin && !this.frozen) this.yaw += this.spin * dt * 2.0;
+        this.zoom += (this.zoomTarget - this.zoom) * (1 - Math.exp(-dt * 10));
+        const fov = settings.fov / this.zoom;
+        if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+        this.apply();
+        return;
+      }
+    }
     if (this.turn) {
       this.turn.t = Math.min(1, this.turn.t + dt * 3.5);
       const k = easeInOut(this.turn.t);
@@ -139,7 +170,8 @@ export class Player {
   apply() {
     if (this.xr) return; // VR 中はヘッドセットがカメラを動かす
     const bobY = Math.sin(this.bob) * 0.018 * Math.min(1, Math.hypot(this.vel.x, this.vel.z));
-    this.camera.position.set(this.pos.x, EYE + bobY + this.eyeOffset, this.pos.z);
+    const eye = this.seat ? this.seat.eye : EYE;
+    this.camera.position.set(this.pos.x, eye + (this.seat ? 0 : bobY) + this.eyeOffset, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
 }

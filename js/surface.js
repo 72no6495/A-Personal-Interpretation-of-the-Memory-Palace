@@ -73,6 +73,17 @@ export class Surface {
     this.imageCount = 0; // この面に貼られた画像数（重なり順用）
   }
 
+  // 面の大きさを変える（自作用のオブジェクトの寸法を変えたとき）。描いた内容は引き伸ばされる
+  resize(w, h) {
+    if (Math.abs(w - this.width) < 1e-6 && Math.abs(h - this.height) < 1e-6) return;
+    this.width = w; this.height = h;
+    const geo = new THREE.PlaneGeometry(w, h);
+    const old = this.overlay.geometry;
+    this.overlay.geometry = geo;
+    if (this.base) this.base.geometry = geo;
+    old.dispose();
+  }
+
   get cw() { return this.canvas.width; }
   get ch() { return this.canvas.height; }
 
