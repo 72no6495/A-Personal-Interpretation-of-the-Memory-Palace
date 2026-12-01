@@ -30,6 +30,7 @@ export class Palace {
     this.airGroup = new THREE.Group(); this.airGroup.name = 'air-strokes';
     this.dirty = false;
     this.stats = { visits: 0, timeMs: 0, strokes: 0 }; // 訪れた回数・過ごした時間・描いた線
+    this.mail = []; // 未来の自分へ出した手紙（届く日時を待っているもの）
     this._colliders = null;
     this.doorOpen = 0; this.doorTarget = 0;
 
@@ -477,7 +478,7 @@ export class Palace {
     images.sort((a, b) => a.layer - b.layer);
     return {
       version: 1, id: this.id, name: this.name, created: this.created, updated: Date.now(), ppm: this.ppm,
-      player: player || null, stats: { ...this.stats, timeMs: Math.round(this.stats.timeMs) }, surfaces, furniture, images,
+      player: player || null, stats: { ...this.stats, timeMs: Math.round(this.stats.timeMs) }, surfaces, furniture, images, mail: this.mail || [],
       air: [...this.airStrokes.values()].map(a => {
         const r3 = v => Math.round(v * 1000) / 1000, o = { ...a.data };
         if (o.points) o.points = o.points.map(r3);
@@ -490,6 +491,7 @@ export class Palace {
   static async deserialize(renderer, data, ppm, onProgress) {
     const p = new Palace(renderer, { id: data.id, name: data.name, ppm, created: data.created });
     if (data.stats) Object.assign(p.stats, data.stats);
+    if (Array.isArray(data.mail)) p.mail = JSON.parse(JSON.stringify(data.mail));
     const jobs = [];
     for (const [k, v] of Object.entries(data.surfaces || {})) {
       const s = p.surfaces.get(k);

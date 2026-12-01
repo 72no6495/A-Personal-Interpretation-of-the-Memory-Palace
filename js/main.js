@@ -13,6 +13,7 @@ import { MusicManager, TRACKS } from './music.js';
 import { NotesUI } from './notes.js';
 import { EggTimers } from './timer.js';
 import { CrystalBalls } from './crystal.js';
+import { Letters } from './letters.js';
 import { TitleLogo } from './logo.js';
 import { Monitors } from './monitors.js';
 import { applyVolumes } from './audio.js';
@@ -46,6 +47,7 @@ class App {
     this.notes = new NotesUI(this);
     this.timers = new EggTimers(this);
     this.crystals = new CrystalBalls(this);
+    this.letters = new Letters(this);
     this.monitors = new Monitors(this);
     this.history.onChange = () => this.ui.updateUndo();
 
@@ -106,6 +108,7 @@ class App {
       this.monitors.update(dt);
       this.timers.update();
       this.crystals.update(dt);
+      this.letters.update(dt);
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
       this.renderer.render(this.world.scene, this.camera);
       this.photo.afterRender();
@@ -186,6 +189,7 @@ class App {
     fade.style.transition = ''; fade.classList.remove('on');
     sfx.arrive();
     this.music.syncFromWorld();
+    this.letters.enter();
     world.stats.visits++;
     this.lastSaved = isNew ? null : (this.lastSaved || null);
     this.ui.refreshLockHint();
@@ -195,6 +199,7 @@ class App {
   leaveGame() {
     this.exitThink(true);
     this.crystals.clear();
+    this.letters.clear();
     this.music.stopAll();
     this.photo.exit();
     this.xr.exit();

@@ -442,3 +442,30 @@ body.touch #tool-panel > *, body.touch #tool-panel .tp-group > * { flex-shrink: 
 .help-body .help-grid { margin-top: 6px; }
 .help-note { font-size: 12.5px !important; margin: 10px 0 4px !important; }
 .modal.help .row { flex-shrink: 0; }
+
+/* ---------- 手紙（便箋・封筒・郵便ポスト） ---------- */
+.letter-hint { font-size: 12.5px; color: var(--sub); margin: 2px 0 8px; }
+.modal.letter-modal textarea { background: #fffdf6; }
+.modal.env-modal { width: min(520px, 100%); }
+.env-preview { display: flex; justify-content: center; margin: 4px 0 10px; background: #f3f1ec; border-radius: 12px; padding: 8px 0; }
+.env-preview canvas { max-width: 100%; height: auto !important; }
+.env-rows { display: flex; flex-direction: column; gap: 8px; }
+.env-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.env-label { flex: 0 0 76px; font-size: 12.5px; color: var(--sub); }
+.env-row .tone { width: 26px; height: 26px; }
+.env-info { font-size: 12.5px; color: var(--sub); margin: 0 0 8px; }
+.env-actions { flex-wrap: wrap; justify-content: flex-end; }
+.modal.send-modal { width: min(460px, 100%); }
+.send-modal p { font-size: 13px; }
+.send-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.send-when { font-weight: 500; color: var(--ink); margin: 10px 0 4px; }
+.send-when.warn { color: #c8343c; }
+.modal.mailbox-modal { width: min(520px, 100%); }
+.mail-h { font-size: 13px; margin: 12px 0 6px; }
+.mail-list { display: flex; flex-direction: column; gap: 6px; }
+.mail-row { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid #f1f1f3; }
+.mail-row canvas { flex-shrink: 0; }
+.mail-text { flex: 1; display: flex; flex-direction: column; font-size: 13px; min-width: 0; }
+.mail-text span { font-size: 11.5px; color: var(--sub); }
+.mail-empty { color: var(--sub); font-size: 13px; }
+.send-modal .note-label input { display: block; width: 100%; }

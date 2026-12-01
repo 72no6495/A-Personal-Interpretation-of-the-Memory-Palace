@@ -646,6 +646,20 @@ export class UI {
         const title = o.kind === 'image' ? (o.isText ? '文字' : o.isSticky ? '付箋' : '画像') : o.def.name;
         group(el('span', 'sel-title', title));
         sep();
+        // 座る（すぐ押せるよう、いちばん左に）
+        if (o.kind === 'furniture' && this.app.seatOf(o)) { group(chip('座る', true, () => this.app.sitOn(o))); sep(); }
+        // 便箋・封筒・郵便ポスト
+        if (o.kind === 'furniture') {
+          const L = this.app.letters;
+          if (o.type === 'letter') { group(chip(o.state.text ? '書き足す・直す' : '書く', false, () => L.openLetter(o)), o.state.text ? chip('封筒に入れる', true, () => L.openDesign(o)) : null); sep(); }
+          if (o.type === 'envelope') {
+            group(o.state.letter ? chip(o.state.opened ? '読む' : '開けて読む', true, () => { L.openSeal(o); L.openReader(o); }) : null,
+              o.state.letter && o.state.opened ? chip('便箋を取り出す', false, () => L.takeOut(o)) : null,
+              o.state.letter && !o.state.delivered ? chip('ポストに入れる', false, () => L.openSend(o)) : null);
+            sep();
+          }
+          if (o.type === 'mailbox') { group(chip('出した手紙', false, () => L.openMailbox(o))); sep(); }
+        }
         const ib = (icon, t, fn) => { const b = el('button', 'chip'); b.innerHTML = icon; b.title = t; b.style.padding = '4px 7px'; b.querySelector('svg').style.cssText = 'width:18px;height:18px;display:block'; b.onclick = () => { fn(); }; return b; };
         group(ib(ICONS.rotL, '左に回転 (Shift+R)', () => tools.rotateSelected(-1)), ib(ICONS.rotR, '右に回転 (R)', () => tools.rotateSelected(1)));
         group(chip('縮小', false, () => tools.scaleSelected(1 / 1.12)), chip('拡大', false, () => tools.scaleSelected(1.12)));
@@ -690,8 +704,6 @@ export class UI {
           }
           sep();
         }
-        // 座る
-        if (o.kind === 'furniture' && this.app.seatOf(o)) { group(chip('座る', false, () => this.app.sitOn(o))); sep(); }
         // 水飲み鳥の見た目
         if (o.kind === 'furniture' && o.type === 'drinkingbird') { group(chip('見た目を変える', false, () => this.openBirdEditor(o))); sep(); }
         // ノートと本棚

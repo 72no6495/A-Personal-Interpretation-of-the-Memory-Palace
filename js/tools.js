@@ -819,6 +819,8 @@ class HandTool {
     this.app.crystals.handleTap(obj);
     // エッグタイマーは時間を決める（鳴っていれば止める）
     if (this.app.timers.handleTap(obj)) return;
+    // 便箋・封筒・郵便ポスト
+    if (this.app.letters.handleTap(obj)) return;
     // ノートは開いて読む、本棚は中のノートを選ぶ
     if (this.app.notes.handleTap(obj, part)) return;
     if (part && part !== 'light') this.togglePart(obj, part);
@@ -883,6 +885,7 @@ class HandTool {
       if (d.was && this.app.monitors.isMonitor(d.obj) && d.part !== 'music') { this.app.monitors.next(d.obj); sfx.click(); return; }
       this.app.crystals.handleTap(d.obj);
       if (this.app.timers.handleTap(d.obj)) return;
+      if (this.app.letters.handleTap(d.obj)) return;
       if (this.app.notes.handleTap(d.obj, d.part)) return;
       if (d.part) this.togglePart(d.obj, d.part);
       return;
@@ -908,7 +911,7 @@ export const PRIM_LIMITS = [0.005, 10]; // オブジェクトの寸法（m）
 // 複製するときの状態：曲は流さず、水飲み鳥・タイマーは新しい個体として始める
 function copyState(st) {
   const c = JSON.parse(JSON.stringify({ ...st, track: null }));
-  delete c.seed; delete c.drinks; delete c.timer;
+  delete c.seed; delete c.drinks; delete c.timer; delete c.outgoing; delete c.delivered;
   return c;
 }
 
