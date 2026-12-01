@@ -705,7 +705,9 @@ const BUILDERS = {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0085, 0.0042, 8, 20), sc); ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; body.add(ring);
       const tail = box(0.006, 0.026, 0.003, sc, 0.004, 0.068, 0.0105); tail.rotation.z = 0.15; body.add(tail);
     } else if (look.extra === 'flower') {
-      const fl = new THREE.Group(); fl.position.set(-0.0165, 0.013, 0.006); fl.rotation.set(0.2, -0.6, 0.5); head.add(fl);
+      // 頭の表面（左上）に、外を向けて付ける（頭に埋まらないように）
+      const dir = new THREE.Vector3(-0.68, 0.6, 0.42).normalize();
+      const fl = new THREE.Group(); fl.position.copy(dir).multiplyScalar(0.0232); fl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); head.add(fl);
       for (let k = 0; k < 5; k++) { const ang = k / 5 * Math.PI * 2; fl.add(sphere(0.0034, M(0xf3a7bd), Math.cos(ang) * 0.0042, Math.sin(ang) * 0.0042, 0, 10)); }
       fl.add(sphere(0.0026, M(0xf2c94c), 0, 0, 0.0012, 10));
     }
@@ -713,13 +715,30 @@ const BUILDERS = {
     // セットのコップ：深くお辞儀したとき、くちばしの先がちょうど飲み物に入る位置
     //   （くちばしの先は台の上 約 9.1cm・手前 10.9cm まで下がる。どのコップでも飲み物の表面を 9.6cm にそろえる）
     const cup = birdCup(look.cup, look.drink); cup.position.set(0, 0, 0.108); g.add(cup);
-    // 名前のネームプレート：台を左へ少しのばし、コップに隠れないところに立てる
+    // 名前のネームプレート（位置は3通り）
+    //   side：台を左へのばして立てる / base：本体の台の手前に立てかける / top：鳥の上に浮かぶ（照準を合わせたときだけ見える）
     if (look.name) {
-      g.add(box(0.085, 0.008, 0.06, stand, -0.0875, 0.004, 0.02));
-      const plate = new THREE.Group(); plate.position.set(-0.088, 0.008, 0.044); plate.rotation.x = -0.5; g.add(plate);
-      plate.add(box(0.074, 0.02, 0.003, brass, 0, 0.01, 0));
-      const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.0165), new THREE.MeshLambertMaterial({ map: nameTexture(look.name) }));
-      tag.position.set(0, 0.01, 0.0016); plate.add(tag);
+      const PW = 0.084, PH = 0.022; // プレートの大きさ（少し大きめ）
+      const makePlate = () => {
+        const plate = new THREE.Group();
+        plate.add(box(PW + 0.004, PH + 0.004, 0.003, brass, 0, (PH + 0.004) / 2, 0));
+        const tag = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshLambertMaterial({ map: nameTexture(look.name) }));
+        tag.position.set(0, (PH + 0.004) / 2, 0.0016); plate.add(tag);
+        return plate;
+      };
+      if (look.namePos === 'top') {
+        // 離れていても読めるよう、画面の上での大きさを一定にする（遠近で小さくならない）
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTexture(look.name), transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: false }));
+        sp.scale.set(0.045 * 512 / 120, 0.045, 1); sp.position.set(0, 0.34, 0); sp.visible = false; sp.raycast = () => {}; sp.renderOrder = 5; sp.userData.noBounds = true;
+        g.add(sp); g.userData.nameTag = sp;
+      } else if (look.namePos === 'base') {
+        // 本体の台の手前のふちに、少し後ろへ傾けて立てかける
+        const plate = makePlate(); plate.position.set(0, 0.008, 0.026); plate.rotation.x = -0.32; g.add(plate);
+      } else {
+        // 本体の台と同じ奥行き・同じ高さで左へのばす（つなぎ目がずれないように）
+        g.add(box(0.09, 0.008, 0.06, stand, -0.09, 0.004, 0));
+        const plate = makePlate(); plate.position.set(-0.09, 0.008, 0.008); plate.rotation.x = -0.5; g.add(plate);
+      }
     }
     g.userData.birdBody = body;
     // 個体差：おじぎの平均の間隔と、揺れの速さは鳥ごとに違う。毎回の間隔も少しずつ不規則に変わる
@@ -1472,8 +1491,13 @@ export function buildModel(type, toneKey, props = {}) {
   const r = BUILDERS[type](tone.color, props);
   r.parts = r.parts || [];
   // モデル座標でのバウンディングボックス（面の配置には影響しない）
+  //   浮かぶ名前などの飾り（userData.noBounds）は大きさに数えない
+  const extras = [];
+  r.group.traverse(o => { if (o.userData.noBounds) extras.push(o); });
+  const parents = extras.map(o => o.parent); extras.forEach(o => o.parent.remove(o));
   r.group.updateMatrixWorld(true);
   r.bounds = new THREE.Box3().setFromObject(r.group);
+  extras.forEach((o, i) => parents[i].add(o));
   return r;
 }
 

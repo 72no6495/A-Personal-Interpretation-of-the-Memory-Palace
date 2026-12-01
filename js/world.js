@@ -414,7 +414,9 @@ export class Palace {
       this._colliders = [];
       for (const f of this.furniture.values()) {
         if (f.def.collide && f.host && f.host.key === 'floor' && !f.grabbed) {
+          const tag = f.inner.userData.nameTag, tp = tag && tag.parent; if (tp) tp.remove(tag);
           const b = new THREE.Box3().setFromObject(f.inner);
+          if (tp) tp.add(tag);
           if (b.max.y > 0.15 && b.min.y < 1.5) this._colliders.push(b); // 頭より上に浮かせた物はぶつからない
         }
       }

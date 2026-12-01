@@ -12,6 +12,7 @@ export const BIRD_KINDS = {
   eyes: { round: 'ぱっちり', sleepy: 'ねむそう', smile: 'にっこり', dot: 'つぶら', shades: 'サングラス' },
   extra: { none: 'なし', bowtie: '蝶ネクタイ', scarf: 'マフラー', flower: '花' },
   cup: { glass: 'グラス', mug: 'マグ', beaker: 'ビーカー', jar: '瓶', wine: 'ワイン', yunomi: '湯のみ' },
+  namePos: { side: '横', base: '台の手前', top: '上に浮かぶ' },
   drink: { water: '水', tea: 'お茶', coffee: 'コーヒー', juice: 'オレンジ', milk: '牛乳', soda: 'ソーダ', grape: 'ぶどう' },
 };
 // 飲み物の色と透明度
@@ -23,9 +24,9 @@ export const NAME_MAX = 10;
 export const BIRD_ROWS = [
   ['head', '頭', 'color'], ['liquid', '体の液', 'color'], ['beak', 'くちばし', 'color'],
   ['hat', '帽子', 'kind'], ['hatColor', '帽子の色', 'color'], ['eyes', '目', 'kind'], ['extra', '飾り', 'kind'],
-  ['cup', 'コップ', 'kind'], ['drink', '中身', 'kind'],
+  ['cup', 'コップ', 'kind'], ['drink', '中身', 'kind'], ['namePos', '名前の位置', 'kind'],
 ];
-export const BIRD_DEFAULT = { head: 'red', liquid: 'red', beak: 'yellow', hat: 'top', hatColor: 'black', eyes: 'round', extra: 'none', cup: 'glass', drink: 'water', name: '' };
+export const BIRD_DEFAULT = { head: 'red', liquid: 'red', beak: 'yellow', hat: 'top', hatColor: 'black', eyes: 'round', extra: 'none', cup: 'glass', drink: 'water', namePos: 'side', name: '' };
 
 // 足りない項目は最初の見た目で補う
 export function birdLook(state) {
@@ -41,8 +42,8 @@ export function birdLook(state) {
 export function randomLook() {
   const pick = o => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
   const b = {};
-  for (const [k, , type] of BIRD_ROWS) b[k] = pick(type === 'color' ? BIRD_COLORS[k] : BIRD_KINDS[k]);
-  return b; // 名前は変えない（呼び出し側で残す）
+  for (const [k, , type] of BIRD_ROWS) if (k !== 'namePos') b[k] = pick(type === 'color' ? BIRD_COLORS[k] : BIRD_KINDS[k]);
+  return b; // 名前と名前の位置は変えない（呼び出し側で残す）
 }
 
 export const colorOf = (key, value) => BIRD_COLORS[key][value][1];

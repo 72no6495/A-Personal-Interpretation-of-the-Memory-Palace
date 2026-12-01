@@ -883,6 +883,7 @@ export class UI {
         };
         for (const [k, label, type] of BIRD_ROWS) {
           if (k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')) continue;
+          if (k === 'namePos' && !look.name) continue;
           const items = type === 'color'
             ? Object.entries(BIRD_COLORS[k]).map(([v, [n]]) => pickBtn(k, v, look[k] === v, '', n, hexOf(k, v)))
             : Object.entries(BIRD_KINDS[k]).map(([v, n]) => pickBtn(k, v, look[k] === v, n));

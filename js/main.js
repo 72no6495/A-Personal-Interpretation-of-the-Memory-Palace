@@ -118,6 +118,7 @@ class App {
       this.crystals.update(dt);
       this.letters.update(dt);
       if (this.frameCount % 20 === 0) this.cullFar();
+      this.updateNameTags(dt);
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
       this.renderer.render(this.world.scene, this.camera);
       this.photo.afterRender();
@@ -145,6 +146,28 @@ class App {
       if (!!f._culled === far) continue;
       f._culled = far;
       f.root.traverse(o => o.layers.set(far ? CULL_LAYER : 0));
+    }
+  }
+
+  // 水飲み鳥の「上に浮かぶ」名前：照準（画面の中心）を合わせているか、選んでいるあいだだけ、ふわっと出す
+  updateNameTags(dt) {
+    const w = this.world;
+    if (!w) return;
+    const tags = [];
+    for (const f of w.furniture.values()) if (f.type === 'drinkingbird' && f.inner && f.inner.userData.nameTag) tags.push(f);
+    if (!tags.length) return;
+    if ((this.frameCount || 0) % 4 === 0) {
+      const h = this.pickAt({ x: 0, y: 0 });
+      let o = h && h.target.type === 'object' ? h.target.object : null;
+      this.aimedBird = o && o.type === 'drinkingbird' ? o : null;
+    }
+    for (const f of tags) {
+      const sp = f.inner.userData.nameTag;
+      const on = f === this.aimedBird || this.tools.isSelected(f);
+      const m = sp.material;
+      m.opacity += ((on ? 1 : 0) - m.opacity) * Math.min(1, dt * 8);
+      sp.visible = m.opacity > 0.02;
+      sp.position.y = 0.34 + (1 - m.opacity) * -0.02; // 少し浮き上がりながら出る
     }
   }
 

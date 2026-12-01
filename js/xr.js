@@ -704,8 +704,8 @@ export class XRMode {
     // 名前（パレットのキーボードで入力、10文字まで）
     B(700, 76, 288, 50, look.name ? '名前を変える' : '名前をつける', () => this.openText(n => { ed.set('name', Array.from(n.trim()).slice(0, 10).join('')); this.mode = 'bird'; },
       { initial: look.name || '', oneLine: true, max: 10, title: '水飲み鳥の名前', okLabel: '決定', onCancel: () => { this.mode = 'bird'; } }), { small: true });
-    const rows = BIRD_ROWS.filter(([k]) => !(k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')));
-    const y0 = 136, rh = 51;
+    const rows = BIRD_ROWS.filter(([k]) => !(k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')) && !(k === 'namePos' && !look.name));
+    const y0 = 136, rh = rows.length > 9 ? 47 : 51;
     const all = [...rows, ['tone', '台', 'tone']];
     all.forEach(([k, label, type], i) => {
       const y = y0 + i * rh;
