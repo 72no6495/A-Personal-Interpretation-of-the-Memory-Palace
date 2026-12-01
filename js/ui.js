@@ -582,10 +582,13 @@ export class UI {
       colors(); sep();
       group(label('形'), ...SHAPES.map(s => chip(s.name, st.shape === s.id, () => { st.shape = s.id; this.updateToolPanel(); })));
       sep();
+      // 浮遊モード：専用の切り替えボタン（形と組み合わせて使える）
+      { const k = labelOf('penAir', 1); const ab = chip(st.air ? '浮遊モード：オン' : '浮遊モード', st.air, () => this.app.tools.toggleAir(), 'air-btn'); ab.title = '空中に描く（壁や家具には描かない）' + (k ? `（${k}）` : ''); group(ab); }
+      sep();
       group(label('太さ'), ...slider(0.15, 15, st.penSize, v => v < 1 ? v.toFixed(2) + 'cm' : v.toFixed(1) + 'cm', v => { st.penSize = v; }, true));
       group(label('濃さ'), ...slider(0.1, 1, st.opacity, v => Math.round(v * 100) + '%', v => { st.opacity = v; }));
       group(label('補正'), ...slider(0, 0.9, st.smoothing, v => Math.round(v * 100) + '%', v => { st.smoothing = v; }));
-      if (st.shape === 'air') {
+      if (st.air) {
         // 浮遊モード：空中に描く。描いた線には当たり判定がないので、消すのはここから
         sep();
         group(label('距離'), ...slider(0.3, 4, st.airDist, v => v.toFixed(2) + 'm', v => { st.airDist = v; }));

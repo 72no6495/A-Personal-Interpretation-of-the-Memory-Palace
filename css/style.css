@@ -408,3 +408,6 @@ body.touch .tool-btn span { white-space: nowrap; font-size: 10px; letter-spacing
 /* スマホ：パネルの項目は縮めずに横へ並べ、はみ出した分は横にスクロールする（文字が隠れないように） */
 body.touch #tool-panel > *, body.touch #tool-panel .tp-group > * { flex-shrink: 0; }
 #tool-panel .tp-group > .chip, #tool-panel .tp-label { white-space: nowrap; }
+
+#tool-panel .chip.air-btn { border-color: #8fb4ff; }
+#tool-panel .chip.air-btn.on { background: #4d8dff; border-color: #4d8dff; color: #fff; }

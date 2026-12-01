@@ -402,6 +402,7 @@ export class Input {
       bigger: () => this.sizeKey(1), smaller: () => this.sizeKey(-1),
       nextColor: () => app.ui.cycleColor(1), prevColor: () => app.ui.cycleColor(-1),
       nextTone: () => t.cycleTone(),
+      penAir: () => t.toggleAir(),
       toggleMode: () => this.toggleMode(), face: () => app.faceSurface(), zoom: () => app.toggleZoom(),
       hud: () => app.ui.toggleHud(), help: () => app.ui.toggleHelp(), keys: () => app.ui.openKeyBindings(),
       photo: () => app.photo.enter(), music: () => app.toggleMusic(),
