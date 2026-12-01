@@ -155,6 +155,7 @@ index.html
 css/style.css
 js/main.js        アプリ本体（画面遷移・保存・ドア）
 js/keys.js        キーボードの割り当て
+js/help.js        操作説明の内容
 js/world.js       部屋・ドア・家具・画像の管理と保存形式
 js/surface.js     描ける面（キャンバステクスチャ）
 js/furniture.js   家具カタログとモデル

@@ -9,6 +9,7 @@ import { TRACKS } from './music.js';
 import { PAGES as MONITOR_PAGES } from './monitors.js';
 import { sfx } from './audio.js';
 import { downloadBlob, thumbFileName } from './storage.js';
+import { helpTabs } from './help.js';
 import { KEY_ACTIONS, KEY_GROUPS, keysOf, keyLabel, labelOf, assign, unassign, resetKeys, comboOf, isModifier, isReserved } from './keys.js';
 
 const svg = (inner, vb = '0 0 24 24') => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
@@ -975,31 +976,31 @@ export class UI {
       ['ペン・消しゴム', '描画モード：1本指で描く'], ['描画モード中', '2本指で視点'], ['「描画中／移動中」', 'モード切替'],
       ['手ツール', 'タップで選択、選択中のものをドラッグで移動。扉・引き出し・明かりはタップで開閉・点灯'], ['カメラのボタン', '撮影モード（写真・動画、定点・手ブレ・シアターカメラ）'], ['思考ボタン', 'ボタンを消して歩き回る（ドアをタップで戻る）'], ['VR のボタン', 'VR ヘッドセットで入る（対応端末のみ）'], ['右上のボタン', '正面を向く・ズーム・操作説明'], ['ドア', 'タップでバックアップ・退出'],
     ];
-    const tools = [
-      ['手', '家具・画像を選んで移動・回転・拡大縮小・色変更・複製・削除。ドアを開く'],
-      ['ペン', '全8色。フリー・直線・矢印・四角・円。太さ・濃さ・手ぶれ補正'],
-      ['消しゴム', '描いた線を消す'],
-      ['文字', 'クリック／タップした場所に文字を書く（ゴシック・明朝・手書き風）'],
-      ['画像', '画像ファイルを壁・床・家具に貼る。上からペンで描ける'],
-      ['家具', '床・壁・天井・小物の家具を置く。テーブルや額縁などは描けて、写真を飾れて、小物を置ける'],
-    ];
-    const tabs = [['pc', 'PC'], ['touch', 'スマホ'], ['tools', 'ツール']];
-    let cur = isTouchDevice ? 'touch' : 'pc';
+    const tabs = helpTabs(L, { desk, touch });
+    let cur = this._helpTab && tabs.some(t => t.id === this._helpTab) ? this._helpTab : 'start';
     this.openModal((box, close) => {
-      box.innerHTML = `<h3>操作説明</h3><div class="seg help-tabs"></div><div class="help-grid"></div>
-        <p style="margin-top:16px">描いたものは自動で保存されます。ドアからはバックアップファイルを作成でき、タイトルの「宮殿を読み込む」から戻ってこられます。</p>
+      box.innerHTML = `<h3>操作説明</h3><div class="help-tabs"></div><div class="help-body"></div>
         <div class="row"><button class="btn" data-a="keys">キーの割り当てを変える</button><button class="btn primary" data-a="close">閉じる</button></div>`;
       box.querySelector('[data-a=keys]').onclick = () => { sfx.click(); close(); this.openKeyBindings(); };
-      const seg = box.querySelector('.help-tabs'), grid = box.querySelector('.help-grid');
+      const bar = box.querySelector('.help-tabs'), body = box.querySelector('.help-body');
+      const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
       const render = () => {
-        seg.innerHTML = '';
-        for (const [id, name] of tabs) {
-          const b = document.createElement('button'); b.textContent = name; b.classList.toggle('on', id === cur);
-          b.onclick = () => { cur = id; sfx.click(); render(); };
-          seg.appendChild(b);
+        bar.innerHTML = '';
+        for (const t of tabs) {
+          const b = document.createElement('button'); b.className = 'chip' + (t.id === cur ? ' on' : ''); b.textContent = t.name;
+          b.onclick = () => { cur = t.id; this._helpTab = cur; sfx.click(); render(); body.scrollTop = 0; };
+          bar.appendChild(b);
         }
-        const rows = cur === 'pc' ? desk : cur === 'touch' ? touch : tools;
-        grid.innerHTML = rows.map(([k, v]) => `<div><kbd>${k}</kbd></div><div>${v}</div>`).join('');
+        const tab = tabs.find(t => t.id === cur);
+        body.innerHTML = tab.sections.map(sec => {
+          let h = `<h4>${esc(sec.h)}</h4>`;
+          if (sec.items) h += `<ul>${sec.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`;
+          if (sec.keys) h += `<div class="help-grid">${sec.keys.map(([k, v]) => `<div><kbd>${esc(k)}</kbd></div><div>${esc(v)}</div>`).join('')}</div>`;
+          if (sec.note) h += `<p class="help-note">${esc(sec.note)}</p>`;
+          return h;
+        }).join('');
+        // 選んだタブが見えるように
+        const on = bar.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
       };
       render();
       box.querySelector('[data-a=close]').onclick = () => { sfx.click(); close(); };

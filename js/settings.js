@@ -14,7 +14,7 @@ export const DEFAULTS = {
   invertY: false,          // 上下反転
   moveSpeed: 1.0,          // 移動速度倍率
   fov: 70,                 // 視野角
-  volume: 0.5,             // 効果音音量
+  volume: 0.6,             // 効果音音量
   footsteps: true,         // 足音
   drawSensitivity: 0.5,    // 描画中の視点感度（ロックモード）
   smoothing: 0.35,         // 手ぶれ補正の初期値
@@ -25,7 +25,7 @@ export const DEFAULTS = {
   autosave: true,
   stickMode: 'float',
   ambient: true,           // 環境音
-  ambientVolume: 0.5,      // 環境音の音量
+  ambientVolume: 0.4,      // 環境音の音量
   musicVolume: 0.6,        // 音楽（グラモフォン）の音量
   vrHeight: 0,             // VR：視点の高さの調整（m、-0.5〜+0.4）
   vrTurn: 'snap30',        // VR：向きの変え方 'snap30' | 'snap45' | 'smooth'
