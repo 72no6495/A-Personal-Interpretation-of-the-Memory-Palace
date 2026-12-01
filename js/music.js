@@ -137,6 +137,67 @@ const I = {
     }
     env(c, g, t, 0.004, 0.07 * vol, 3.5);
   },
+  // ---- ドラムンベース用：重ねて厚みを出したキック・スネア ----
+  dnbKick(c, out, t, vol = 1) {
+    // 胴（ピッチが下がるサイン）＋芯（短い三角波）＋アタック（高域のノイズ）
+    const g = c.createGain(); g.connect(out);
+    const o = osc(c, 'sine', 160, t, t + 0.45, g); o.frequency.exponentialRampToValueAtTime(46, t + 0.07);
+    env(c, g, t, 0.0015, 1.0 * vol, 0.34);
+    const pg = c.createGain(); pg.connect(out);
+    const p = osc(c, 'triangle', 320, t, t + 0.05, pg); p.frequency.exponentialRampToValueAtTime(110, t + 0.03);
+    env(c, pg, t, 0.001, 0.32 * vol, 0.035);
+    const cg = c.createGain(); cg.connect(out);
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3500; f.Q.value = 0.8; f.connect(cg);
+    noiseSrc(c, t, 0.02, f); env(c, cg, t, 0.0008, 0.3 * vol, 0.012);
+  },
+  dnbSnare(c, out, wet, t, vol = 1, ghost = false) {
+    // 胴鳴り（2つの音程）＋スナッピー（帯域ノイズ）＋クラック（高域ノイズ）＋少しの残響
+    const body = c.createGain(); body.connect(out);
+    for (const [fq, a] of [[185, 1], [330, 0.5]]) { const hg = c.createGain(); hg.gain.value = a; hg.connect(body); const o = osc(c, 'triangle', fq * 1.3, t, t + 0.2, hg); o.frequency.exponentialRampToValueAtTime(fq, t + 0.03); }
+    env(c, body, t, 0.001, (ghost ? 0.12 : 0.42) * vol, ghost ? 0.06 : 0.11);
+    const sn = c.createGain(); sn.connect(out);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.6; bp.connect(sn);
+    noiseSrc(c, t, 0.35, bp); env(c, sn, t, 0.001, (ghost ? 0.16 : 0.62) * vol, ghost ? 0.07 : 0.2);
+    const cr = c.createGain(); cr.connect(out);
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6000; hp.connect(cr);
+    noiseSrc(c, t, 0.05, hp); env(c, cr, t, 0.0005, (ghost ? 0.08 : 0.3) * vol, 0.03);
+    if (!ghost && wet) { const wg = c.createGain(); wg.connect(wet); const wf = c.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 1800; wf.connect(wg); noiseSrc(c, t, 0.2, wf); env(c, wg, t, 0.001, 0.25 * vol, 0.12); }
+  },
+  // 重いリース・ベース（ずらした2本のノコギリ波＋サブ）
+  reese(c, out, t, m, dur, cutoff = 420, vol = 1) {
+    const g = c.createGain(); g.connect(out);
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 2.5; f.connect(g);
+    f.frequency.setValueAtTime(cutoff * 0.6, t); f.frequency.linearRampToValueAtTime(cutoff * 1.6, t + dur * 0.5); f.frequency.linearRampToValueAtTime(cutoff * 0.7, t + dur);
+    for (const dt of [-14, 14]) { const o = osc(c, 'sawtooth', mtof(m), t, t + dur + 0.1, f); o.detune.value = dt; }
+    const sg = c.createGain(); sg.gain.value = 0.9; sg.connect(g); osc(c, 'sine', mtof(m - 12), t, t + dur + 0.1, sg);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22 * vol, t + 0.012);
+    g.gain.setValueAtTime(0.22 * vol, t + dur - 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.06);
+  },
+  // オルゴール（金属の歯をはじいた音：倍音が少しずれていて、すぐ減衰する）
+  musicbox(c, out, t, m, vol = 1) {
+    const g = c.createGain(); g.connect(out);
+    const f0 = mtof(m) * (1 + (Math.random() - 0.5) * 0.002);
+    for (const [r, a, d] of [[1, 1, 1.6], [3.94, 0.28, 0.5], [8.7, 0.08, 0.18], [2.0, 0.12, 0.8]]) {
+      const hg = c.createGain(); hg.connect(g);
+      osc(c, 'sine', f0 * r, t, t + d + 0.1, hg);
+      hg.gain.setValueAtTime(0.0001, t); hg.gain.exponentialRampToValueAtTime(a, t + 0.002); hg.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    }
+    // はじいた瞬間の小さなカチッという音
+    const cg = c.createGain(); cg.connect(out);
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 5000; hp.connect(cg);
+    noiseSrc(c, t, 0.01, hp); env(c, cg, t, 0.0005, 0.02 * vol, 0.006);
+    g.gain.value = 0.11 * vol;
+  },
+  // 長くのびる、音程がゆっくり沈んでいく音（時間がゆがむ感じ）
+  sink(c, out, t, m, dur, bend = -0.7, vol = 1) {
+    const g = c.createGain(); g.connect(out);
+    for (const [type, dt, a] of [['sine', 0, 1], ['triangle', 7, 0.35]]) {
+      const hg = c.createGain(); hg.gain.value = a; hg.connect(g);
+      const o = osc(c, type, mtof(m), t, t + dur + 0.2, hg); o.detune.value = dt;
+      o.frequency.setValueAtTime(mtof(m), t + dur * 0.35); o.frequency.exponentialRampToValueAtTime(mtof(m + bend), t + dur);
+    }
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.07 * vol, t + dur * 0.3); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  },
   acid(c, out, t, m, dur, cutoff, accent, slideFrom = null) {
     const g = c.createGain(); g.connect(out);
     const f = c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = accent ? 18 : 12; f.connect(g);
@@ -333,14 +394,126 @@ class PsyTechno extends Track {
   }
 }
 
-// 曲ごとの音量差をならす
-const TRACK_LEVEL = { ambient: 2.8, slowjazz: 1.45, swing: 0.8, psytechno: 0.85 };
+// ---- 5. ドラムンベース（174 BPM・16分） ----
+// F マイナー：| Fm | D♭ | A♭ | E♭ |（2小節ずつ）
+const DNB = [[41, [65, 68, 72]], [37, [65, 68, 73]], [44, [63, 68, 72]], [39, [63, 67, 70]]];
+class DrumNBass extends Track {
+  constructor(p) { super(p); this.bpm = 174; this.spb = 4; this.fill = false; }
+  step(i, t, d) {
+    const c = this.c, s = i % 16, bar = Math.floor(i / 16), sec = bar % 48;
+    const intro = sec < 8, drop = (sec >= 8 && sec < 32) || sec >= 40, breakdown = sec >= 32 && sec < 40;
+    const [root, chord] = DNB[Math.floor(bar / 2) % DNB.length];
+    const swing = s % 2 ? d * 0.06 : 0; // 16分の裏を少し遅らせて、機械っぽさを減らす
+    const tt = t + swing;
+    // パッド（2小節ごと）
+    if (s === 0 && bar % 2 === 0) I.pad(c, this.wet, t, chord.map(m => m - 12), d * 32, breakdown ? 1.4 : 0.9);
+    // ハイハット：8分＋16分の裏はごく小さく。強弱をつける
+    if (!breakdown) {
+      const v = s % 4 === 2 ? 0.75 : s % 2 === 0 ? 0.45 : 0.18 + Math.random() * 0.1;
+      I.hat(c, this.out, tt, v * (intro ? 0.7 : 1), s === 14 && bar % 4 === 3);
+      if (drop && s === 6 && Math.random() < 0.3) I.hat(c, this.out, tt + d / 2, 0.2);
+    }
+    if (!(drop || (intro && sec >= 4))) return;
+    // 2ステップ：キックは 1 と 3拍目の裏、スネアは 2・4拍目
+    const alt = bar % 4 === 3;
+    if (drop && (s === 0 || s === 10 || (alt && s === 7 && Math.random() < 0.6))) I.dnbKick(c, this.out, t, 1);
+    if (s === 4 || s === 12) I.dnbSnare(c, this.out, this.wet, t, intro ? 0.7 : 1);
+    // ゴーストノート（小さなスネア）でブレイクビーツらしく
+    if (drop && ((s === 7 && !alt) || s === 9 || s === 15) && Math.random() < 0.55) I.dnbSnare(c, this.out, null, tt, 0.6, true);
+    // 4小節ごとのフィル
+    if (drop && bar % 8 === 7 && s >= 12) { I.dnbSnare(c, this.out, null, t + d / 2, 0.5 + (s - 12) * 0.12, true); }
+    if (drop && bar % 16 === 0 && s === 0) I.crash(c, this.out, t, 0.5);
+    if (drop && s % 4 === 0 && bar % 2 === 1) I.ride(c, this.out, tt, 0.25);
+    // リース・ベース
+    if (drop && (s === 0 || s === 10)) I.reese(c, this.out, t, root - 12 + (s === 10 && bar % 2 ? 3 : 0), d * (s === 0 ? 9.5 : 5.5), 380 + 260 * Math.sin(bar * 0.7), 1);
+    // ときどき高いところに短いフレーズ
+    if (drop && bar % 4 === 2 && (s === 2 || s === 5 || s === 8)) I.pluck(c, this.wet, t, chord[(s / 3) | 0] + 12, 0.55, 'triangle', 0.3);
+  }
+}
 
+// ---- 6. 反芻思考（実験音楽） ----
+// ゆっくりした和音に、ぶつかり合う音と重低音が混ざる。同じ音がときどき、不規則に何度も繰り返される
+const RUMI = [[50, 57, 62, 65], [49, 56, 61, 64], [46, 53, 58, 62], [47, 52, 59, 63]];
+class Rumination extends Track {
+  constructor(p) { super(p); this.bpm = 52; this.spb = 4; this.motif = 74; }
+  step(i, t, d) {
+    const c = this.c, s = i % 16, bar = Math.floor(i / 16);
+    const ch = RUMI[bar % RUMI.length];
+    if (s === 0) {
+      I.pad(c, this.wet, t, ch, d * 16, 1.1);
+      // 重低音（ゆっくりふくらんでしぼむ）
+      const g = c.createGain(); g.connect(this.out);
+      osc(c, 'sine', mtof(ch[0] - 24), t, t + d * 16 + 0.5, g);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.42, t + d * 6); g.gain.linearRampToValueAtTime(0.0001, t + d * 16);
+      // 不協和音：和音に半音・増4度でぶつかる音を少しだけ重ねる
+      if (bar % 2 === 1) I.sink(c, this.wet, t + d * 4, ch[2] + 1, d * 12, -0.6, 0.9);
+      if (bar % 4 === 2) I.sink(c, this.wet, t + d * 2, ch[1] + 6, d * 10, -1.1, 0.7);
+    }
+    // ゆっくりしたメロディ（ときどき、音程が沈んでいく）
+    if ((s === 0 || s === 8 || s === 12) && Math.random() < 0.55) {
+      const cand = ch.map(m => m + 12).concat([ch[0] + 24]);
+      let m = cand[Math.floor(Math.random() * cand.length)];
+      if (Math.abs(m - this.motif) > 5) m = this.motif + Math.sign(m - this.motif) * 2;
+      this.motif = m;
+      if (Math.random() < 0.3) I.sink(c, this.wet, t, m, d * 6, -0.4, 1.2);
+      else I.vibe(c, this.wet, t, m, 0.8);
+    }
+    // 不規則に同じ音を繰り返すドラム：一度鳴ると、間隔を変えながら何度も繰り返す
+    if (s === 0 || Math.random() < 0.07) {
+      if (Math.random() < 0.55) {
+        const n = 3 + Math.floor(Math.random() * 9), kind = Math.floor(Math.random() * 3);
+        let tt = t, gap = d * (0.25 + Math.random() * 0.9);
+        const accel = Math.random() < 0.5 ? 0.78 : 1.18;
+        for (let k = 0; k < n; k++) {
+          const v = 0.9 - k * 0.6 / n;
+          if (kind === 0) I.tom(c, this.out, tt, 95, v * 0.8);
+          else if (kind === 1) I.dnbSnare(c, this.out, this.wet, tt, v * 0.5, true);
+          else { // 金属的なクリック
+            const g = c.createGain(); g.connect(this.wet);
+            for (const r of [1, 1.47, 2.31]) osc(c, 'square', 620 * r, tt, tt + 0.08, g);
+            env(c, g, tt, 0.001, 0.03 * v, 0.06);
+          }
+          tt += gap; gap = Math.max(d * 0.06, Math.min(d * 2.5, gap * accel));
+        }
+      }
+    }
+  }
+}
+
+// ---- 7. 白いタオル（ミニマルミュージック・オルゴール） ----
+// 少しずつ形を変えながら、同じ短いフレーズをくり返す。長さの違う2つのフレーズがずれていく
+const TOWEL_A = [72, 76, 79, 76, 74, 79, 77, 74, 72, 76, 79, 84];
+const TOWEL_B = [60, 67, 64, 67, 62, 67, 65, 67, 64, 67, 60, 67, 64];
+class WhiteTowel extends Track {
+  constructor(p) { super(p); this.bpm = 96; this.spb = 2; this.a = TOWEL_A.slice(); this.b = TOWEL_B.slice(); }
+  step(i, t, d) {
+    const c = this.c;
+    // 4周ごとに1音だけ入れかえる（ミニマルミュージックらしく、ゆっくり変化）
+    if (i % (this.a.length * 4) === 0 && i > 0) {
+      const k = Math.floor(Math.random() * this.a.length), scale = [72, 74, 76, 79, 81, 84];
+      this.a[k] = scale[Math.floor(Math.random() * scale.length)];
+    }
+    const human = () => (Math.random() - 0.5) * d * 0.04;
+    I.musicbox(c, this.wet, t + human(), this.a[i % this.a.length], 1);
+    // 低いほうのフレーズは 13 音で、上のフレーズ（12 音）と少しずつずれていく
+    if (i >= 24 && i % 2 === 0) I.musicbox(c, this.wet, t + human(), this.b[(i / 2) % this.b.length], 0.75);
+    // ときどき高い音がひとつ
+    if (i % 48 === 40 && Math.random() < 0.7) I.musicbox(c, this.wet, t + d * 0.5, 91, 0.5);
+  }
+}
+
+// 曲ごとの音量差をならす
+const TRACK_LEVEL = { ambient: 2.8, slowjazz: 1.45, swing: 0.8, psytechno: 0.85, dnb: 1.2, rumination: 1.5, towel: 4.6 };
+
+// name：曲名、genre：ジャンル（小さく添える）
 export const TRACKS = [
-  { id: 'ambient', name: 'アンビエント', cls: AmbientTrack },
-  { id: 'slowjazz', name: 'スロージャズ', cls: SlowJazz },
-  { id: 'swing', name: 'スウィング', cls: FastSwing },
-  { id: 'psytechno', name: 'サイケテクノ', cls: PsyTechno },
+  { id: 'ambient', name: '澄んだ水面', genre: 'アンビエント', cls: AmbientTrack },
+  { id: 'slowjazz', name: 'あなただけの時間', genre: 'スロージャズ', cls: SlowJazz },
+  { id: 'swing', name: 'ひらめいた！', genre: 'スウィング', cls: FastSwing },
+  { id: 'psytechno', name: '深層心理のスポンジ', genre: 'サイケデリックテクノ', cls: PsyTechno },
+  { id: 'dnb', name: '回廊を駆ける', genre: 'ドラムンベース', cls: DrumNBass },
+  { id: 'rumination', name: '反芻思考', genre: '実験音楽', cls: Rumination },
+  { id: 'towel', name: '白いタオル', genre: 'ミニマルミュージック', cls: WhiteTowel },
 ];
 
 // ============================================================
@@ -349,8 +522,8 @@ export const TRACKS = [
 //   そこで曲を数秒ずつ裏で音声データに書き出し（OfflineAudioContext）、それを順につないで流す。
 //   区切りをまたぐ音の余韻は、次の区切りと重ねて鳴らすので切れ目は聞こえない。
 // ============================================================
-const CHUNK = { ambient: 16 };   // 1回に書き出す長さ（秒）。指定がなければ 8 秒
-const TAIL = { ambient: 15, psytechno: 11 }; // 区切りの後ろに残す余韻（秒）。指定がなければ 8 秒
+const CHUNK = { ambient: 16, rumination: 16 };   // 1回に書き出す長さ（秒）。指定がなければ 8 秒
+const TAIL = { ambient: 15, psytechno: 11, rumination: 16, dnb: 10 }; // 区切りの後ろに残す余韻（秒）。指定がなければ 8 秒
 const LEAD = 6;                  // これだけ先まで書き出しておく（秒）
 
 class Player {

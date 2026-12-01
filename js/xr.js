@@ -799,10 +799,12 @@ export class XRMode {
       this.drawShelfPick(x, B, font);
     } else if (this.mode === 'tracks') {
       const furn = this.trackFurn;
-      x.fillStyle = '#2b2b2e'; x.textAlign = 'center'; x.font = `500 44px ${font}`; x.fillText('グラモフォン', CW / 2, 140);
-      x.fillStyle = '#85858b'; x.font = `400 26px ${font}`; x.fillText('流す曲を選んでください', CW / 2, 190);
-      TRACKS.forEach((tr, k) => B(36 + (k % 2) * 482, 230 + Math.floor(k / 2) * 130, 470, 110, tr.name, () => { this.mode = 'main'; app.music.play(furn, tr.id); }));
-      B(262, 500, 500, 100, '今は流さない', () => { this.mode = 'main'; });
+      x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 34px ${font}`; x.fillText('グラモフォン', 36, 120);
+      x.fillStyle = '#85858b'; x.font = `400 24px ${font}`; x.fillText('流す曲を選んでください', 260, 120);
+      const playing = furn && app.music.isPlaying(furn) ? furn.state.track : null;
+      TRACKS.forEach((tr, k) => B(36 + (k % 2) * 482, 150 + Math.floor(k / 2) * 122, 470, 110, tr.name, () => { this.mode = 'main'; app.music.play(furn, tr.id); }, { sub: tr.genre, on: playing === tr.id }));
+      B(518, 150 + 3 * 122, 470, 110, playing ? '止める' : '今は流さない', () => { this.mode = 'main'; if (playing) { app.music.stop(furn); app.markDirty(); } });
+      B(36, 660, 952, 80, '戻る', () => { this.mode = 'main'; });
     } else if (this.mode === 'door') {
       x.fillStyle = '#2b2b2e'; x.textAlign = 'center'; x.font = `500 44px ${font}`; x.fillText('ドア', CW / 2, 150);
       x.fillStyle = '#85858b'; x.font = `400 26px ${font}`;
@@ -891,9 +893,11 @@ export class XRMode {
           if (o.kind === 'furniture') add('高さ・角度', () => { this.startGrabEdit(o); this.mode = 'grab'; }, 170);
           if (o.kind === 'furniture' && o.type === 'drinkingbird') add('見た目', () => { this.birdEd = new BirdEditor(app, o); this.mode = 'bird'; }, 150);
           if (o.kind === 'furniture' && o.type === 'gramophone') {
-            const playing = app.music.isPlaying(o) ? o.state.track : null;
-            TRACKS.forEach((tr, k) => B(36 + k * 192, cy + 200, 180, 84, tr.name, () => app.music.play(o, tr.id), { on: playing === tr.id }));
-            B(36 + 4 * 192, cy + 200, 180, 84, '停止', () => { app.music.stop(o); app.markDirty(); });
+            const playing = app.music.isPlaying(o) ? TRACKS.find(t => t.id === o.state.track) : null;
+            B(36, cy + 200, 300, 84, '曲を選ぶ', () => this.openTrackPanel(o), { primary: true });
+            if (playing) B(348, cy + 200, 160, 84, '停止', () => { app.music.stop(o); app.markDirty(); });
+            x.fillStyle = '#5a5a60'; x.textAlign = 'left'; x.font = `400 24px ${font}`;
+            x.fillText(playing ? `♪ ${playing.name}（${playing.genre}）` : '止まっています', playing ? 524 : 352, cy + 242);
           }
           add('削除', () => tools.deleteSelected(), 150);
           add('解除', () => tools.setSelected(null), 150);
@@ -939,7 +943,10 @@ export class XRMode {
         x.textAlign = 'center'; x.font = `500 ${b.big ? 64 : b.key ? 34 : b.small ? 24 : 30}px ${font}`;
         if (b.swatch) { rr(x, b.x + 10, b.y + 10, 16, b.h - 20, 6); x.fillStyle = b.swatch; x.fill(); x.fillStyle = b.on || b.primary ? '#ffffff' : b.disabled ? '#c4c4c8' : '#2b2b2e'; }
         const ls = String(b.label).split('\n'), lh = b.big ? 64 : b.key ? 34 : b.small ? 28 : 34;
-        ls.forEach((l, i) => x.fillText(l, b.x + b.w / 2, b.y + b.h / 2 + 1 + (i - (ls.length - 1) / 2) * lh));
+        const dy = b.sub ? -12 : 0;
+        ls.forEach((l, i) => x.fillText(l, b.x + b.w / 2, b.y + b.h / 2 + 1 + dy + (i - (ls.length - 1) / 2) * lh));
+        // 小さく薄い添え書き（曲のジャンルなど）
+        if (b.sub) { x.save(); x.globalAlpha = 0.6; x.font = `400 20px ${font}`; x.fillText(b.sub, b.x + b.w / 2, b.y + b.h / 2 + 24); x.restore(); }
       }
       if (hover && b.color) { x.lineWidth = 4; x.strokeStyle = '#4d8dff'; x.stroke(); }
     }

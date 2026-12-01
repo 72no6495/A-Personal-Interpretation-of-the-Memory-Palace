@@ -124,7 +124,7 @@ export class Monitors {
     }
     let furnDrawn = 0;
     for (const s of w.surfaces.values()) if (s.kind !== 'room' && s.hasContent && this.inkRatio(s) > 0) furnDrawn++;
-    const playing = app.music.furn && app.music.player ? (TRACKS.find(t => t.id === app.music.furn.state.track) || {}).name : null;
+    const playing = app.music.furn && app.music.player ? (TRACKS.find(t => t.id === app.music.furn.state.track) || {}).name : null; // 曲名
     return {
       name: w.name, created: w.created, saved: app.lastSaved || null,
       furniture: furn.length - byMount.small, small: byMount.small,

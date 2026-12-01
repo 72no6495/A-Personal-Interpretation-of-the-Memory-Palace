@@ -696,7 +696,7 @@ export class UI {
         if (o.kind === 'furniture' && o.type === 'gramophone') {
           sep();
           const playing = this.app.music.isPlaying(o) ? o.state.track : null;
-          group(label('曲'), ...TRACKS.map(tr => chip(tr.name, playing === tr.id, () => { this.app.music.play(o, tr.id); this.updateToolPanel(); })),
+          group(label('曲'), ...TRACKS.map(tr => { const b = chip('', playing === tr.id, () => { this.app.music.play(o, tr.id); this.updateToolPanel(); }, 'track-chip'); b.innerHTML = `<span></span><small></small>`; b.querySelector('span').textContent = tr.name; b.querySelector('small').textContent = tr.genre; b.title = `${tr.name}（${tr.genre}）`; return b; }),
             chip('停止', false, () => { this.app.music.stop(o); this.app.markDirty(); this.updateToolPanel(); }));
         }
         if (o.kind === 'furniture' && (world.isOpenable(o) || world.hasLight(o) || o.type === 'calendar')) {

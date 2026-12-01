@@ -411,3 +411,10 @@ body.touch #tool-panel > *, body.touch #tool-panel .tp-group > * { flex-shrink: 
 
 #tool-panel .chip.air-btn { border-color: #8fb4ff; }
 #tool-panel .chip.air-btn.on { background: #4d8dff; border-color: #4d8dff; color: #fff; }
+
+/* 曲名と、小さく薄いジャンル */
+.track-chip { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.15; padding-top: 4px; padding-bottom: 4px; }
+.track-chip small, .track-btn small { font-size: 9.5px; color: var(--sub); opacity: .75; letter-spacing: .04em; }
+.track-chip.on small { color: #fff; opacity: .7; }
+.track-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.track-btn small { font-size: 11px; }

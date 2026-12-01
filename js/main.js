@@ -465,7 +465,7 @@ class App {
     list.sort((a, b) => a.root.getWorldPosition(v).distanceTo(new THREE.Vector3(p.x, 1, p.z)) - b.root.getWorldPosition(v).distanceTo(new THREE.Vector3(p.x, 1, p.z)));
     this.music.toggle(list[0]);
     const tr = TRACKS.find(t => t.id === list[0].state.track);
-    if (tr) this.ui.toast('♪ ' + tr.name, 1400);
+    if (tr) this.ui.toast(`♪ ${tr.name}（${tr.genre}）`, 1600);
     this.ui.onSelectionChange && this.tools.selected === list[0] && this.ui.onSelectionChange(list[0]);
   }
 
@@ -476,7 +476,8 @@ class App {
       box.innerHTML = `<h3>グラモフォン</h3><p>流す曲を選んでください。あとから手ツールでグラモフォンを選んでも変えられます。</p><div class="stack"></div>`;
       const st = box.querySelector('.stack');
       for (const tr of TRACKS) {
-        const b = document.createElement('button'); b.className = 'btn'; b.textContent = tr.name;
+        const b = document.createElement('button'); b.className = 'btn track-btn';
+        b.innerHTML = '<span></span><small></small>'; b.querySelector('span').textContent = tr.name; b.querySelector('small').textContent = tr.genre;
         b.onclick = () => { close(); this.music.play(furn, tr.id); this.ui.onSelectionChange(furn); };
         st.appendChild(b);
       }
