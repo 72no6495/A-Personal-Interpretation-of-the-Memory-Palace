@@ -375,33 +375,66 @@ function fmtDuration(ms) {
 
 function fmtMl(ml) { return ml >= 1000 ? (ml / 1000).toFixed(2) + ' L' : Math.round(ml) + ' mL'; }
 
-// 水飲み鳥の顔のアイコン（頭・くちばし・目・帽子）
+// 水飲み鳥の顔のアイコン（頭・目・くちばし・帽子）。帽子は頭にしっかりかぶせて描く
 function birdIcon(x, look, cx, cy, r) {
   const hex = c => '#' + c.toString(16).padStart(6, '0');
+  const headC = hex(colorOf('head', look.head));
+  // 黒い帽子は画面の暗い背景に溶けるので、少し明るくする
+  const hatC = look.hatColor === 'black' ? '#4a4e58' : look.hatColor === 'navy' ? '#43547a' : hex(colorOf('hatColor', look.hatColor));
+  const bandC = look.hatColor === 'red' ? '#2a2a2e' : look.hatColor === 'white' ? '#2d3b5c' : '#c0392b';
+  const ell = (ex, ey, rx, ry, c, a0 = 0, a1 = Math.PI * 2, rot = 0) => { x.fillStyle = c; x.beginPath(); x.ellipse(ex, ey, rx, ry, rot, a0, a1); x.fill(); };
   x.save();
-  // 帽子
-  if (look.hat !== 'none') {
-    // 黒い帽子は画面の暗い背景に溶けるので、少し明るくする
-    x.fillStyle = look.hat === 'crown' ? '#e2b33a' : look.hat === 'straw' ? '#e3c77a' : look.hatColor === 'black' ? '#4a4e58' : look.hatColor === 'navy' ? '#43547a' : hex(colorOf('hatColor', look.hatColor));
-    if (look.hat === 'top') { x.fillRect(cx - r * 1.05, cy - r * 0.92, r * 2.1, r * 0.16); x.fillRect(cx - r * 0.62, cy - r * 1.75, r * 1.24, r * 0.86); }
-    else if (look.hat === 'straw') { x.fillRect(cx - r * 1.35, cy - r * 0.9, r * 2.7, r * 0.14); x.fillRect(cx - r * 0.62, cy - r * 1.35, r * 1.24, r * 0.48); }
-    else if (look.hat === 'crown') { x.beginPath(); x.moveTo(cx - r * 0.6, cy - r * 0.85); for (let k = 0; k <= 4; k++) { x.lineTo(cx - r * 0.6 + k * r * 0.3, cy - r * (k % 2 ? 1.15 : 1.5)); } x.lineTo(cx + r * 0.6, cy - r * 0.85); x.fill(); }
-    else { x.beginPath(); x.ellipse(cx, cy - r * 0.78, r * 0.95, r * 0.42, 0, Math.PI, 0); x.fill(); }
-  }
+  // 王冠の内側のビロードは頭より奥に
+  if (look.hat === 'crown') ell(cx, cy - r * 0.78, r * 0.62, r * 0.42, '#9e1b2c', Math.PI, Math.PI * 2);
   // 頭（黒い頭は輪郭を薄く描く）
-  x.fillStyle = hex(colorOf('head', look.head)); x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
-  if (look.head === 'black') { x.strokeStyle = 'rgba(255,255,255,0.25)'; x.lineWidth = Math.max(1, r * 0.06); x.stroke(); }
+  ell(cx, cy, r, r, headC);
+  if (look.head === 'black') { x.strokeStyle = 'rgba(255,255,255,0.25)'; x.lineWidth = Math.max(1, r * 0.06); x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke(); }
+  // 帽子（頭の上半分にかぶさる）
+  const h = look.hat;
+  if (h === 'top') {
+    x.fillStyle = hatC; x.fillRect(cx - r * 0.6, cy - r * 1.55, r * 1.2, r * 0.98);
+    x.fillStyle = bandC; x.fillRect(cx - r * 0.6, cy - r * 0.78, r * 0.18 + r * 1.02, r * 0.18);
+    ell(cx, cy - r * 0.6, r * 1.08, r * 0.17, hatC);
+  } else if (h === 'bowler') {
+    ell(cx, cy - r * 0.58, r * 0.78, r * 0.78, hatC, Math.PI, Math.PI * 2);
+    x.fillStyle = bandC; x.fillRect(cx - r * 0.78, cy - r * 0.76, r * 1.56, r * 0.16);
+    ell(cx, cy - r * 0.58, r * 1.02, r * 0.13, hatC);
+  } else if (h === 'beret') {
+    ell(cx + r * 0.12, cy - r * 0.66, r * 1.02, r * 0.4, hatC, 0, Math.PI * 2, -0.18);
+    x.fillStyle = hatC; x.fillRect(cx + r * 0.05, cy - r * 1.18, r * 0.08, r * 0.16);
+  } else if (h === 'straw') {
+    x.fillStyle = '#e3c77a'; x.beginPath(); x.roundRect ? x.roundRect(cx - r * 0.6, cy - r * 1.15, r * 1.2, r * 0.62, r * 0.18) : x.rect(cx - r * 0.6, cy - r * 1.15, r * 1.2, r * 0.62); x.fill();
+    x.fillStyle = hatC; x.fillRect(cx - r * 0.6, cy - r * 0.72, r * 1.2, r * 0.14);
+    ell(cx, cy - r * 0.55, r * 1.42, r * 0.2, '#e3c77a');
+  } else if (h === 'knit') {
+    ell(cx, cy - r * 0.08, r * 1.04, r * 1.04, hatC, Math.PI + 0.22, Math.PI * 2 - 0.22);
+    x.fillStyle = hatC; x.fillRect(cx - r * 1.0, cy - r * 0.42, r * 2.0, r * 0.08);
+    x.fillStyle = bandC; x.fillRect(cx - r * 1.0, cy - r * 0.5, r * 2.0, r * 0.14);
+    ell(cx, cy - r * 1.18, r * 0.24, r * 0.24, '#f5f3ee');
+  } else if (h === 'crown') {
+    const gold = '#e8b830', y0 = cy - r * 0.62, y1 = cy - r * 0.92;
+    // 先（5つ）と真珠
+    x.fillStyle = gold; x.beginPath(); x.moveTo(cx - r * 0.66, y1);
+    for (let k = 0; k <= 4; k++) { const px = cx - r * 0.66 + k * r * 0.33; x.lineTo(px, y1 - r * (k % 2 ? 0.28 : 0.46)); x.lineTo(px + r * 0.165, y1); }
+    x.closePath(); x.fill();
+    for (let k = 0; k <= 4; k++) ell(cx - r * 0.66 + k * r * 0.33, y1 - r * (k % 2 ? 0.3 : 0.5), r * 0.07, r * 0.07, '#fbf6ea');
+    // 輪と宝石
+    x.fillStyle = gold; x.fillRect(cx - r * 0.7, y1, r * 1.4, y0 - y1);
+    ['#2a5fd8', '#d0243a', '#1f9a5a', '#d0243a', '#2a5fd8'].forEach((c, k) => ell(cx - r * 0.5 + k * r * 0.25, (y0 + y1) / 2, r * (k === 2 ? 0.1 : 0.07), r * (k === 2 ? 0.1 : 0.07), c));
+    // 十字
+    x.fillStyle = gold; x.fillRect(cx - r * 0.04, y1 - r * 0.78, r * 0.08, r * 0.26); x.fillRect(cx - r * 0.12, y1 - r * 0.7, r * 0.24, r * 0.07);
+  }
   // 目
   for (const sx of [-1, 1]) {
-    const ex = cx + sx * r * 0.42, ey = cy - r * 0.15;
-    if (look.eyes === 'shades') { x.fillStyle = '#18181a'; x.beginPath(); x.arc(ex, ey, r * 0.3, 0, Math.PI * 2); x.fill(); continue; }
+    const ex = cx + sx * r * 0.42, ey = cy - r * 0.1;
+    if (look.eyes === 'shades') { ell(ex, ey, r * 0.3, r * 0.3, '#18181a'); continue; }
     if (look.eyes === 'smile') { x.strokeStyle = '#1e1e20'; x.lineWidth = r * 0.09; x.beginPath(); x.arc(ex, ey + r * 0.06, r * 0.18, Math.PI * 1.1, Math.PI * 1.9); x.stroke(); continue; }
-    if (look.eyes !== 'dot') { x.fillStyle = '#fff'; x.beginPath(); x.arc(ex, ey, r * 0.3, 0, Math.PI * 2); x.fill(); }
-    x.fillStyle = '#1e1e20'; x.beginPath(); x.arc(ex, ey + (look.eyes === 'sleepy' ? r * 0.08 : 0), r * (look.eyes === 'dot' ? 0.12 : 0.15), 0, Math.PI * 2); x.fill();
-    if (look.eyes === 'sleepy') { x.fillStyle = hex(colorOf('head', look.head)); x.fillRect(ex - r * 0.32, ey - r * 0.32, r * 0.64, r * 0.3); }
+    if (look.eyes !== 'dot') ell(ex, ey, r * 0.3, r * 0.3, '#fff');
+    ell(ex, ey + (look.eyes === 'sleepy' ? r * 0.08 : 0), r * (look.eyes === 'dot' ? 0.12 : 0.15), r * (look.eyes === 'dot' ? 0.12 : 0.15), '#1e1e20');
+    if (look.eyes === 'sleepy') { x.fillStyle = headC; x.fillRect(ex - r * 0.32, ey - r * 0.32, r * 0.64, r * 0.3); }
   }
   // くちばし
   x.fillStyle = hex(colorOf('beak', look.beak));
-  x.beginPath(); x.moveTo(cx - r * 0.2, cy + r * 0.22); x.lineTo(cx + r * 0.2, cy + r * 0.22); x.lineTo(cx, cy + r * 0.72); x.closePath(); x.fill();
+  x.beginPath(); x.moveTo(cx - r * 0.2, cy + r * 0.25); x.lineTo(cx + r * 0.2, cy + r * 0.25); x.lineTo(cx, cy + r * 0.75); x.closePath(); x.fill();
   x.restore();
 }
