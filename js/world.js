@@ -158,7 +158,7 @@ export class Palace {
     }
     // 明かり（発光している部分）は個別のマテリアルにして点灯・消灯できるようにする
     furn.lights = [];
-    if (furn.type !== 'window') {
+    if (furn.type !== 'window' && furn.type !== 'crystal') { // 水晶玉の光は点けたり消したりしない
       inner.traverse(o => {
         if (o.isMesh && o.material.emissive && o.material.emissiveIntensity > 0 && o.material.emissive.getHex() !== 0) {
           o.material = o.material.clone();

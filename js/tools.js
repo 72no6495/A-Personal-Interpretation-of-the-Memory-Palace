@@ -1328,6 +1328,7 @@ export class Tools {
     const o = this.selected; if (!o || o.kind !== 'furniture') return;
     const prev = o.tone;
     const keys = tonesFor(o.def);
+    if (!keys.length) return;
     const next = keys[(keys.indexOf(prev) + 1) % keys.length];
     this.setToneSelected(next);
   }

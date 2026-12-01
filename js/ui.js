@@ -671,10 +671,15 @@ export class UI {
         const ib = (icon, t, fn) => { const b = el('button', 'chip'); b.innerHTML = icon; b.title = t; b.style.padding = '4px 7px'; b.querySelector('svg').style.cssText = 'width:18px;height:18px;display:block'; b.onclick = () => { fn(); }; return b; };
         group(ib(ICONS.rotL, '左に回転 (Shift+R)', () => tools.rotateSelected(-1)), ib(ICONS.rotR, '右に回転 (R)', () => tools.rotateSelected(1)));
         group(chip('縮小', false, () => tools.scaleSelected(1 / 1.12)), chip('拡大', false, () => tools.scaleSelected(1.12)));
-        if (o.kind === 'furniture') {
+        // 色：「色を変える」を押すと選択肢が開く（色を変えられない家具には出さない）
+        if (o.kind === 'furniture' && tonesFor(o.def).length) {
           sep();
-          const g = group(label('色'));
-          for (const k of tonesFor(o.def)) {
+          if (this.toneFor !== o) { this.toneFor = o; this.toneOpen = false; }
+          const open = this.toneOpen;
+          const tb = chip(open ? '色を閉じる' : '色を変える', open, () => { this.toneOpen = !this.toneOpen; this.updateToolPanel(); });
+          const dot = el('span', 'tone-dot'); dot.style.background = '#' + (TONES[o.tone] || TONES.white).color.toString(16).padStart(6, '0'); tb.prepend(dot);
+          const g = group(tb);
+          if (open) for (const k of tonesFor(o.def)) {
             const b = el('button', 'tone' + (o.tone === k ? ' on' : ''));
             b.style.background = '#' + TONES[k].color.toString(16).padStart(6, '0'); b.title = TONES[k].name;
             b.onclick = () => tools.setToneSelected(k);
@@ -775,9 +780,17 @@ export class UI {
       tabs.appendChild(b);
     }
     const sepEl = document.createElement('div'); sepEl.className = 'tp-sep'; tabs.appendChild(sepEl);
-    const toneLabel = document.createElement('span'); toneLabel.className = 'tp-label'; toneLabel.textContent = '色'; tabs.appendChild(toneLabel);
+    // 色：「色を変える」を押すと選択肢が開く（色を変えられない家具には出さない）
     const curDef = st.furnitureType ? CATALOG.find(c => c.id === st.furnitureType) : null;
-    for (const k of tonesFor(curDef)) {
+    const catTones = tonesFor(curDef);
+    if (curDef && catTones.length) {
+      const cur0 = st.furnitureTone || curDef.tone;
+      const tb = document.createElement('button'); tb.className = 'chip' + (this.catToneOpen ? ' on' : ''); tb.textContent = this.catToneOpen ? '色を閉じる' : '色を変える';
+      const dot = document.createElement('span'); dot.className = 'tone-dot'; dot.style.background = '#' + (TONES[cur0] || TONES.white).color.toString(16).padStart(6, '0'); tb.prepend(dot);
+      tb.onclick = () => { sfx.click(); this.catToneOpen = !this.catToneOpen; this.updateToolPanel(); };
+      tabs.appendChild(tb);
+    }
+    for (const k of curDef && this.catToneOpen ? catTones : []) {
       const b = document.createElement('button');
       const cur = st.furnitureTone || (st.furnitureType ? CATALOG.find(c => c.id === st.furnitureType).tone : null);
       b.className = 'tone' + (cur === k ? ' on' : '');

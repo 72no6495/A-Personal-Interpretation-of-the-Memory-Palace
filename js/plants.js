@@ -74,6 +74,21 @@ function place(g, geo, m, p, yaw, pitch, roll = 0) {
   return holder;
 }
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+// すじ（稜）のある柱：半径 r・高さ h、上は丸い（底は y=0）
+function ribbed(r, h, ribs = 8) {
+  const pts = [];
+  for (let k = 0; k <= 6; k++) pts.push(new THREE.Vector2(r, h * k / 6 * (h > r ? (h - r) / h : 0)));
+  const cap = h > r ? h - r : 0;
+  for (let k = 1; k <= 8; k++) { const a = k / 8 * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(a) * r + 1e-4, cap + Math.sin(a) * r)); }
+  const geo = new THREE.LatheGeometry(pts, ribs * 4);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x), k = 1 + 0.09 * Math.cos(a * ribs);
+    p.setX(i, x * k); p.setZ(i, z * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 
 // ---------- 床の観葉植物 ----------
 export function buildPlant(t, kind = 'round') {
@@ -137,18 +152,28 @@ export function buildPlant(t, kind = 'round') {
       place(g, lg, i % 3 ? leaf : leafMat(0x7d9478), p, r() * Math.PI * 2, (r() - 0.5) * 1.4, r());
     }
   } else if (kind === 'cactus') {
+    // 柱サボテン：すじ（稜）のある幹と、ひじで上に曲がる2本の腕
     const top = pot(g, t, 0.16, 0.28, 'cyl');
     const body = mat(G.cactus), spine = mat(0xf2efe0);
-    const col = (h, rad, x, y, z) => {
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, h, 10), body); c.position.set(x, y + h / 2, z); g.add(c);
-      g.add(ball(rad, body, x, y + h, z, 10));
-      for (let k = 0; k < 10; k++) for (let j = 1; j < 6; j++) { const a = k / 10 * Math.PI * 2; const d = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.004, 0.004), spine); d.position.set(x + Math.cos(a) * rad, y + h * j / 6, z + Math.sin(a) * rad); g.add(d); }
+    const R = 0.07, H = 0.9;
+    const trunk = new THREE.Mesh(ribbed(R, H), body); trunk.position.set(0, top, 0); g.add(trunk);
+    const dots = (x, y, z, rad, h) => {
+      for (let k = 0; k < 8; k++) for (let j = 1; j * 0.09 <= h - rad * 0.8; j++) {
+        const a = k / 8 * Math.PI * 2; // すじの山の上に並べる
+        g.add(ball(0.0035, spine, x + Math.cos(a) * rad * 1.09, y + j * 0.09, z + Math.sin(a) * rad * 1.09, 4));
+      }
     };
-    col(0.95, 0.075, 0, top, 0);
-    // 腕（横に出て上に曲がる）
-    for (const [dx, y, h] of [[1, 0.45, 0.3], [-1, 0.62, 0.22]]) {
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.13, 10), body); arm.rotation.z = Math.PI / 2; arm.position.set(dx * 0.1, top + y, 0); g.add(arm);
-      col(h, 0.05, dx * 0.16, top + y, 0);
+    dots(0, top, 0, R, H);
+    // 腕：幹から横に出て、ひじで上へ曲がる（右・左で高さと長さを変える）
+    for (const [side, y0, up] of [[1, 0.36, 0.3], [-1, 0.52, 0.22]]) {
+      const r = 0.045, E = 0.07; // 腕の太さ・ひじの曲がりの半径
+      const arm = new THREE.Group(); arm.position.set(0, top + y0, 0); arm.scale.x = side; g.add(arm);
+      const stub = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.06, 16), body); stub.rotation.z = Math.PI / 2; stub.position.set(0.03, 0, 0); arm.add(stub);
+      // ひじ：(0.06, 0) から右へ進んで、上向きに曲がる 1/4 の輪
+      const elbow = new THREE.Mesh(new THREE.TorusGeometry(E, r, 12, 16, Math.PI / 2), body);
+      elbow.position.set(0.06, E, 0); elbow.rotation.z = -Math.PI / 2; arm.add(elbow);
+      const col = new THREE.Mesh(ribbed(r, up), body); col.position.set(0.06 + E, E, 0); arm.add(col);
+      dots(side * (0.06 + E), top + y0 + E, 0, r, up);
     }
   } else {
     // こんもり（これまでの形）

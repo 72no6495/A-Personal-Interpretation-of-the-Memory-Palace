@@ -29,7 +29,7 @@ export const MAILBOX_TONES = {
 };
 Object.assign(TONES, MAILBOX_TONES);
 // 家具ごとに選べる色
-export const tonesFor = def => (def && def.tones) || TONE_KEYS;
+export const tonesFor = def => (def && def.noTone ? [] : (def && def.tones) || TONE_KEYS);
 
 const matCache = new Map();
 function M(color, extra) {
@@ -731,6 +731,9 @@ const BUILDERS = {
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTexture(look.name), transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: false }));
         sp.scale.set(0.045 * 512 / 120, 0.045, 1); sp.position.set(0, 0.34, 0); sp.visible = false; sp.raycast = () => {}; sp.renderOrder = 5; sp.userData.noBounds = true;
         g.add(sp); g.userData.nameTag = sp;
+        // 専用の見えない当たり判定：頭が動いても照準が外れないよう、鳥の全体（お辞儀する範囲も）を覆う動かない箱
+        const hit = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.26, 0.2), new THREE.MeshBasicMaterial({ visible: false }));
+        hit.position.set(0, 0.13, 0.03); hit.userData.noBounds = true; g.add(hit);
       } else if (look.namePos === 'base') {
         // 本体の台の手前のふちに、少し後ろへ傾けて立てかける
         const plate = makePlate(); plate.position.set(0, 0.008, 0.026); plate.rotation.x = -0.32; g.add(plate);
@@ -1451,13 +1454,14 @@ export const CATALOG = [
   { id: 'gramophone', name: 'グラモフォン', mount: 'small', tone: 'walnut', note: '音楽を再生できる' },
   { id: 'drinkingbird', name: '水飲み鳥', mount: 'small', tone: 'oak', note: 'コップとセット・見た目を変えられる' },
   // 単体のコップは以前の宮殿を開くためだけに残す（カタログには出さない）
-  { id: 'glass', name: 'コップ', mount: 'small', tone: 'white', hidden: true },
+  { id: 'glass', name: 'コップ', mount: 'small', tone: 'white', hidden: true, noTone: true },
   { id: 'vase', name: '花瓶', mount: 'small', tone: 'white' },
   { id: 'miniplant', name: '小さな鉢植え', mount: 'small', tone: 'white', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], note: 'サボテン・多肉・お花など' },
   { id: 'cup', name: 'カップ', mount: 'small', tone: 'white' },
   { id: 'books', name: '本', mount: 'small', tone: 'walnut' },
   { id: 'candle', name: 'キャンドル', mount: 'small', tone: 'white', note: 'タップで点灯・消灯' },
-  { id: 'succulent', name: '小さな植物', mount: 'small', tone: 'white' },
+  // 「小さな植物」は「小さな鉢植え」と重なるので一覧から外した（前に置いた物はそのまま残る）
+  { id: 'succulent', name: '小さな植物', mount: 'small', tone: 'white', hidden: true },
   { id: 'smallbox', name: '小箱', mount: 'small', tone: 'oak', note: 'ふたが開く・中に入れられる' },
   // 球のオブジェはカタログから外した（以前の宮殿を開くためだけに残す）
   { id: 'orb', name: '球のオブジェ', mount: 'small', tone: 'gray', hidden: true },
@@ -1468,12 +1472,12 @@ export const CATALOG = [
   { id: 'notecaseS', name: 'ブックエンド', mount: 'small', tone: 'oak', note: `ノートを${CASE_CAPACITY.notecaseS}冊立てられる` },
   { id: 'monitor', name: 'モニター', mount: 'small', tone: 'black', note: '宮殿の情報を表示' },
   { id: 'nameplate', name: 'ネームプレート', mount: 'small', tone: 'oak', note: '書ける' },
-  { id: 'key', name: '鍵', mount: 'small', tone: 'oak' },
+  { id: 'key', name: '鍵', mount: 'small', tone: 'oak', noTone: true },
   { id: 'photostand', name: 'フォトスタンド', mount: 'small', tone: 'oak', note: '描ける・写真' },
   { id: 'desklamp', name: 'デスクランプ', mount: 'small', tone: 'white', note: 'タップで点灯・消灯' },
-  { id: 'letter', name: '便箋', mount: 'small', tone: 'white', flat: true, note: '手紙を書いて封筒に入れられる' },
+  { id: 'letter', name: '便箋', mount: 'small', tone: 'white', flat: true, noTone: true, note: '手紙を書いて封筒に入れられる' },
   // 封筒は便箋から作る（一覧には出さない）
-  { id: 'envelope', name: '封筒', mount: 'small', tone: 'white', hidden: true, flat: true },
+  { id: 'envelope', name: '封筒', mount: 'small', tone: 'white', hidden: true, flat: true, noTone: true },
   { id: 'eggtimer', name: 'エッグタイマー', mount: 'small', tone: 'mustard', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], note: 'タップでタイマーをセット' },
   { id: 'clockS', name: '置き時計', mount: 'small', tone: 'walnut' },
 ];
