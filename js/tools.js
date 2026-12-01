@@ -489,6 +489,8 @@ function findHost(app, hits, obj, mode) {
   for (let i = 0; i < hits.length; i++) {
     const { target } = hits[i];
     if (target.type === 'surface' && app.world.canHost(obj, target.surface)) return hits[i];
+    // 小物：上に貼った画像・文字や、便箋・封筒のような薄い物は通り抜けて、その下の面に置く
+    if (mode === 'first' && ((target.type === 'surface' && target.surface.kind === 'image') || (target.object && target.object.def && target.object.def.flat))) continue;
     if (mode === 'first') return null;
     // 床・壁・天井の家具は手前の物を通り抜けて探す。ただし壁を越えない
     if (target.type === 'surface' && target.surface.kind === 'room') return null;
@@ -526,12 +528,12 @@ class FurnitureTool {
   ensureGhost() {
     const st = this.tools.state;
     if (!st.furnitureType) { this.removeGhost(); return null; }
-    if (this.ghost && this.ghostType === st.furnitureType && this.ghostTone === st.furnitureTone && this.ghostState === st.furnitureState && this.ghostDims === JSON.stringify(st.primDims[st.furnitureType] || null)) return this.ghost;
+    if (this.ghost && this.ghostType === st.furnitureType && this.ghostTone === st.furnitureTone && this.ghostState === st.furnitureState && this.ghostDims === JSON.stringify(this.placeState() || null)) return this.ghost;
     this.removeGhost();
     const def = CATALOG_BY_ID[st.furnitureType];
     const built = buildModel(st.furnitureType, st.furnitureTone || def.tone, this.placeState() || {});
     this.ghostState = st.furnitureState;
-    this.ghostDims = JSON.stringify(st.primDims[st.furnitureType] || null);
+    this.ghostDims = JSON.stringify(this.placeState() || null);
     const root = new THREE.Group();
     built.group.rotation.x = mountRotationX(def.mount);
     root.add(built.group);
@@ -550,6 +552,8 @@ class FurnitureTool {
     const st = this.tools.state;
     if (st.furnitureState) return st.furnitureState;
     const d = st.primDims[st.furnitureType];
+    // ラグは置く前に柄を選べる（選んだ柄は次のラグにも使う）
+    if (st.furnitureType === 'rug' && st.rugPattern && st.rugPattern !== 'plain') return { pattern: st.rugPattern };
     return d ? { dims: { ...d } } : null;
   }
   // 置く前に寸法を変える（オブジェクト）
@@ -616,6 +620,7 @@ class FurnitureTool {
       this.tools.select('hand'); this.tools.setSelected(furn);
       this.app.ui.toast('ノートを置きました。タップすると読めます');
     } else if (isNoteType(furn.type)) this.app.notes.askTitle(furn);
+    else if (furn.type === 'letter') this.app.letters.askWrite(furn);
   }
 }
 

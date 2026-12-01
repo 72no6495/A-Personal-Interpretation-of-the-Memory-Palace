@@ -7,6 +7,7 @@ import * as THREE from './lib/three.module.min.js';
 import { birdLook, colorOf, DRINKS, birdPeriod } from './bird.js';
 import { envLook, ENV_SHAPES, ENV_COLORS, envelopeTexture, flapTexture, letterTexture } from './letterart.js';
 import { pageCount } from './notes.js';
+import { OVERLAY_Z } from './surface.js';
 import { NOTE_KINDS, NOTE_TONES, NOTE_TONE_KEYS, CASE_CAPACITY, coverTexture, pageTexture, spineTexture } from './notes.js';
 
 export const TONES = {
@@ -19,6 +20,13 @@ export const TONES = {
 export const TONE_KEYS = Object.keys(TONES);
 // ノートの表紙の色（ノートだけが使う）
 Object.assign(TONES, NOTE_TONES);
+// 郵便ポストの色（ポストだけが使う）
+export const MAILBOX_TONES = {
+  mbRed: { name: '赤', color: 0xc8342f }, mbBlue: { name: '青', color: 0x2f5fa8 }, mbGreen: { name: '緑', color: 0x2f7a4a },
+  mbYellow: { name: '黄', color: 0xe8b830 }, mbBlack: { name: '黒', color: 0x2e2e30 }, mbSilver: { name: '銀', color: 0xb8b9bb },
+  mbWhite: { name: '白', color: 0xf3f1ed }, mbMint: { name: 'ミント', color: 0x8fd1bf },
+};
+Object.assign(TONES, MAILBOX_TONES);
 // 家具ごとに選べる色
 export const tonesFor = def => (def && def.tones) || TONE_KEYS;
 
@@ -407,12 +415,24 @@ const BUILDERS = {
     return { group: g, surfaces: [{ ...face('front', wi, hi, 0, y, z, { label: '写真' }), rot: [-0.15, 0, 0] }] };
   },
   desklamp(t) {
-    const m = M(t), g = group(cyl(0.07, 0.08, 0.02, m, 0, 0.01, 0));
-    const a1 = box(0.015, 0.3, 0.015, M(ACCENT), 0, 0.16, 0); a1.rotation.z = 0.25; g.add(a1);
-    const a2 = box(0.015, 0.22, 0.015, M(ACCENT), -0.11, 0.33, 0); a2.rotation.z = -1.0; g.add(a2);
-    const sh = lathe([[0.01, 0], [0.02, -0.01], [0.07, -0.09], [0.075, -0.1]], M(t, { side: THREE.DoubleSide }), 24);
-    sh.position.set(-0.2, 0.4, 0); sh.rotation.z = 0.3; g.add(sh);
-    g.add(sphere(0.025, M(0xfffaf0, { emissive: 0xfff0d6, emissiveIntensity: 1 }), -0.225, 0.33, 0, 12));
+    // 台 → 関節 → 下の腕 → 関節 → 上の腕 → 関節 → かさ（腕と関節はすべてつながっている）
+    const m = M(t), arm = M(ACCENT), g = group(cyl(0.07, 0.08, 0.02, m, 0, 0.01, 0), cyl(0.022, 0.026, 0.03, arm, 0, 0.035, 0));
+    const J0 = new THREE.Vector3(0, 0.045, 0), J1 = new THREE.Vector3(0.06, 0.3, 0), J2 = new THREE.Vector3(-0.13, 0.4, 0);
+    const rod = (a, b) => {
+      const d = b.clone().sub(a), len = d.length();
+      const r = cyl(0.008, 0.008, len, arm, 0, 0, 0, 12);
+      r.position.copy(a).add(b).multiplyScalar(0.5);
+      r.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+      g.add(r);
+    };
+    rod(J0, J1); rod(J1, J2);
+    for (const j of [J0, J1, J2]) { const k = cyl(0.016, 0.016, 0.022, arm, j.x, j.y, j.z, 16); k.rotation.x = Math.PI / 2; g.add(k); }
+    // かさ：関節からぶら下がって、下の少し前を照らす
+    const head = new THREE.Group(); head.position.copy(J2); head.rotation.z = -0.45; g.add(head);
+    head.add(cyl(0.012, 0.012, 0.04, arm, 0, -0.02, 0, 12));
+    const sh = lathe([[0.012, 0], [0.022, -0.012], [0.068, -0.09], [0.074, -0.1]], M(t, { side: THREE.DoubleSide }), 24);
+    sh.position.y = -0.035; head.add(sh);
+    head.add(sphere(0.024, M(0xfffaf0, { emissive: 0xfff0d6, emissiveIntensity: 1 }), 0, -0.09, 0, 12));
     return { group: g, surfaces: [] };
   },
   clockS(t) {
@@ -747,12 +767,13 @@ const BUILDERS = {
   letter(t, props = {}) {
     const g = group(), text = props.text || '';
     const n = Math.max(1, Math.min(6, text.trim() ? pageCount(text) : 1));
-    const W = 0.148, H = 0.21, paper = M(0xfffdf6);
+    // 描ける面（少し浮いている）より上に置く：下に埋もれるとタップが便箋に届かない
+    const W = 0.148, H = 0.21, paper = M(0xfffdf6), BASE = OVERLAY_Z + 0.001;
     const rnd = mulberry(Math.floor((props.seed || 0.5) * 1e6));
     for (let k = 0; k < n; k++) {
       const top = k === n - 1;
       const sheet = new THREE.Group();
-      sheet.position.set((rnd() - 0.5) * 0.012 * (n - 1 - k), 0.0006 + k * 0.0009, (rnd() - 0.5) * 0.012 * (n - 1 - k));
+      sheet.position.set((rnd() - 0.5) * 0.012 * (n - 1 - k), BASE + k * 0.0009, (rnd() - 0.5) * 0.012 * (n - 1 - k));
       sheet.rotation.y = top ? 0 : (rnd() - 0.5) * 0.12;
       sheet.add(box(W, 0.0006, H, paper, 0, 0, 0));
       if (top) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ map: letterTexture(text, 0) })); pl.rotation.x = -Math.PI / 2; pl.position.y = 0.00035; sheet.add(pl); }
@@ -1363,7 +1384,7 @@ export const CATALOG = [
   { id: 'sofa', name: 'ソファ', mount: 'floor', tone: 'gray', collide: true, note: '上に置ける' },
   { id: 'bed', name: 'ベッド', mount: 'floor', tone: 'oak', collide: true, note: '上に置ける' },
   { id: 'bookshelf', name: '本棚', mount: 'floor', tone: 'white', collide: true, note: '小物を置ける' },
-  { id: 'mailbox', name: '郵便ポスト', mount: 'floor', tone: 'gray', collide: true, note: '未来の自分へ手紙を出せる' },
+  { id: 'mailbox', name: '郵便ポスト', mount: 'floor', tone: 'mbRed', tones: Object.keys(MAILBOX_TONES), collide: true, note: '未来の自分へ手紙を出せる' },
   { id: 'notecase', name: 'ノート棚', mount: 'floor', tone: 'oak', collide: true, note: `ノートを${CASE_CAPACITY.notecase}冊しまえる` },
   { id: 'cabinet', name: 'キャビネット', mount: 'floor', tone: 'white', collide: true, note: '扉が開く・中に入れられる' },
   { id: 'tansu', name: 'タンス', mount: 'floor', tone: 'oak', collide: true, note: '引き出しが開く' },
@@ -1433,9 +1454,9 @@ export const CATALOG = [
   { id: 'key', name: '鍵', mount: 'small', tone: 'oak' },
   { id: 'photostand', name: 'フォトスタンド', mount: 'small', tone: 'oak', note: '描ける・写真' },
   { id: 'desklamp', name: 'デスクランプ', mount: 'small', tone: 'white', note: 'タップで点灯・消灯' },
-  { id: 'letter', name: '便箋', mount: 'small', tone: 'white', note: '手紙を書いて封筒に入れられる' },
+  { id: 'letter', name: '便箋', mount: 'small', tone: 'white', flat: true, note: '手紙を書いて封筒に入れられる' },
   // 封筒は便箋から作る（一覧には出さない）
-  { id: 'envelope', name: '封筒', mount: 'small', tone: 'white', hidden: true },
+  { id: 'envelope', name: '封筒', mount: 'small', tone: 'white', hidden: true, flat: true },
   { id: 'eggtimer', name: 'エッグタイマー', mount: 'small', tone: 'mustard', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], note: 'タップでタイマーをセット' },
   { id: 'clockS', name: '置き時計', mount: 'small', tone: 'walnut' },
 ];

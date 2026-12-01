@@ -794,6 +794,16 @@ export class UI {
           tabs.append(mk('−', -1), val, mk('＋', 1));
         }
       }
+      // ラグは置く前に柄を選べる
+      if (st.furnitureType === 'rug') {
+        const s3 = document.createElement('div'); s3.className = 'tp-sep'; tabs.appendChild(s3);
+        const lb = document.createElement('span'); lb.className = 'tp-label'; lb.textContent = '柄'; tabs.appendChild(lb);
+        for (const [k, n] of Object.entries(RUG_PATTERNS)) {
+          const b = document.createElement('button'); b.className = 'chip' + ((st.rugPattern || 'plain') === k ? ' on' : ''); b.textContent = n;
+          b.onclick = () => { sfx.click(); st.rugPattern = k; this.updateToolPanel(); };
+          tabs.appendChild(b);
+        }
+      }
       // 照準（画面の中心）の位置に置く（スマホ・PC）
       const pl = document.createElement('button'); pl.className = 'chip on'; pl.textContent = '照準の位置に置く' + (isTouchDevice || !labelOf('place', 1) ? '' : `（${labelOf('place', 1)}）`);
       pl.onclick = () => { ft.hover({ x: 0, y: 0 }); ft.place(); };
