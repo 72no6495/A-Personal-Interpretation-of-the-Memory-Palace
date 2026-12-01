@@ -485,7 +485,7 @@ class Rumination extends Track {
 const TOWEL_A = [72, 76, 79, 76, 74, 79, 77, 74, 72, 76, 79, 84];
 const TOWEL_B = [60, 67, 64, 67, 62, 67, 65, 67, 64, 67, 60, 67, 64];
 class WhiteTowel extends Track {
-  constructor(p) { super(p); this.bpm = 96; this.spb = 2; this.a = TOWEL_A.slice(); this.b = TOWEL_B.slice(); }
+  constructor(p) { super(p); this.bpm = 64; this.spb = 2; this.a = TOWEL_A.slice(); this.b = TOWEL_B.slice(); } // ゆっくりしたテンポ
   step(i, t, d) {
     const c = this.c;
     // 4周ごとに1音だけ入れかえる（ミニマルミュージックらしく、ゆっくり変化）
@@ -511,7 +511,7 @@ export const TRACKS = [
   { id: 'slowjazz', name: 'あなただけの時間', genre: 'スロージャズ', cls: SlowJazz },
   { id: 'swing', name: 'ひらめいた！', genre: 'スウィング', cls: FastSwing },
   { id: 'psytechno', name: '深層心理のスポンジ', genre: 'サイケデリックテクノ', cls: PsyTechno },
-  { id: 'dnb', name: '回廊を駆ける', genre: 'ドラムンベース', cls: DrumNBass },
+  { id: 'dnb', name: '駆け巡るシナプス', genre: 'ドラムンベース', cls: DrumNBass },
   { id: 'rumination', name: '反芻思考', genre: '実験音楽', cls: Rumination },
   { id: 'towel', name: '白いタオル', genre: 'ミニマルミュージック', cls: WhiteTowel },
 ];
