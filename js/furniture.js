@@ -8,6 +8,7 @@ import { birdLook, colorOf, DRINKS, birdPeriod } from './bird.js';
 import { envLook, ENV_SHAPES, ENV_COLORS, envelopeTexture, flapTexture, letterTexture } from './letterart.js';
 import { pageCount } from './notes.js';
 import { OVERLAY_Z } from './surface.js';
+import { buildPlant, buildMiniPlant, PLANT_KINDS, MINI_KINDS } from './plants.js';
 import { NOTE_KINDS, NOTE_TONES, NOTE_TONE_KEYS, CASE_CAPACITY, coverTexture, pageTexture, spineTexture } from './notes.js';
 
 export const TONES = {
@@ -189,19 +190,9 @@ const BUILDERS = {
     g.add(shade);
     return { group: g, surfaces: [] };
   },
-  plant(t) {
-    const g = group(lathe([[0, 0], [0.15, 0], [0.19, 0.34], [0.2, 0.36], [0, 0.36]], M(t)));
-    g.add(cyl(0.17, 0.17, 0.02, M(0x6b5544), 0, 0.345, 0));
-    const leaf = M(0x8fae8b), leaf2 = M(0x7a9c78);
-    const rnd = mulberry(7);
-    for (let i = 0; i < 9; i++) {
-      const s = sphere(0.14 + rnd() * 0.1, i % 2 ? leaf : leaf2, (rnd() - 0.5) * 0.35, 0.6 + rnd() * 0.65, (rnd() - 0.5) * 0.35, 10);
-      s.scale.y = 1.2;
-      g.add(s);
-    }
-    g.add(cyl(0.015, 0.02, 0.6, M(0x6d5a48), 0, 0.62, 0, 8));
-    return { group: g, surfaces: [] };
-  },
+  plant(t, props = {}) { return { group: buildPlant(t, props.kind), surfaces: [] }; },
+  // 小さな鉢（サボテン・多肉植物・お花・盆栽など）
+  miniplant(t, props = {}) { return { group: buildMiniPlant(t, props.kind), surfaces: [] }; },
   rug(t, props = {}) {
     const base = t === TONES.white.color ? 0xebe8e2 : t;
     const g = group(box(2.0, 0.012, 1.4, M(base), 0, 0.006, 0));
@@ -1120,6 +1111,12 @@ function fitTextTexture(text, aspect) {
 
 // ---------- ラグの柄 ----------
 export const RUG_PATTERNS = { plain: '無地', persian: 'ペルシャ', kilim: 'キリム', stripe: 'ストライプ', check: 'チェック', border: '縁取り', nordic: '北欧', dots: '水玉' };
+// 見た目の種類を選べる家具（置く前に家具のパネルで、置いたあとは手ツールで選ぶ）。最初の項目が初期値
+export const VARIANTS = {
+  rug: { key: 'pattern', label: '柄', opts: RUG_PATTERNS },
+  plant: { key: 'kind', label: '種類', opts: PLANT_KINDS },
+  miniplant: { key: 'kind', label: '種類', opts: MINI_KINDS },
+};
 const rugCache = new Map();
 function rugTexture(kind, base) {
   const key = kind + base;
@@ -1394,7 +1391,7 @@ export const CATALOG = [
   { id: 'pedestal', name: '台座', mount: 'floor', tone: 'white', collide: true, note: '描ける・飾れる' },
   { id: 'standboard', name: 'スタンドボード', mount: 'floor', tone: 'white', collide: true, note: '両面に描ける' },
   { id: 'floorlamp', name: 'フロアランプ', mount: 'floor', tone: 'white', collide: true, note: 'タップで点灯・消灯' },
-  { id: 'plant', name: '観葉植物', mount: 'floor', tone: 'white', collide: true },
+  { id: 'plant', name: '観葉植物', mount: 'floor', tone: 'white', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, note: '種類を選べる' },
   { id: 'rug', name: 'ラグ', mount: 'floor', tone: 'white', collide: false, note: '描ける・飾れる' },
 
   { id: 'frameS', name: '額縁（小）', mount: 'wall', tone: 'oak', note: '描ける・写真' },
@@ -1437,6 +1434,7 @@ export const CATALOG = [
   // 単体のコップは以前の宮殿を開くためだけに残す（カタログには出さない）
   { id: 'glass', name: 'コップ', mount: 'small', tone: 'white', hidden: true },
   { id: 'vase', name: '花瓶', mount: 'small', tone: 'white' },
+  { id: 'miniplant', name: '小さな鉢植え', mount: 'small', tone: 'white', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], note: 'サボテン・多肉・お花など' },
   { id: 'cup', name: 'カップ', mount: 'small', tone: 'white' },
   { id: 'books', name: '本', mount: 'small', tone: 'walnut' },
   { id: 'candle', name: 'キャンドル', mount: 'small', tone: 'white', note: 'タップで点灯・消灯' },

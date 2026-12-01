@@ -1078,6 +1078,8 @@ export class XRMode {
       ['画質', [
         ['VR の画質', choice('vrQuality', Object.entries(VR_QUALITY).map(([k, q]) => [k, q.name]))],
         ['描画の解像度', choice('quality', [['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '最高']])],
+        ['アニメーション', choice('animation', [['full', 'すべて'], ['reduced', '間引く'], ['off', '止める']])],
+        ['遠くの小物', choice('cullFar', [[false, '描く'], [true, '描かない']])],
       ]],
       ['音', [
         ['効果音の音量', () => step('volume', 0, 1, 0.05, pct)],
