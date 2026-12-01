@@ -9,8 +9,10 @@ import { applyVolumes } from './audio.js';
 import { sfx } from './audio.js';
 import { disableRaycast } from './world.js';
 import { PEN_COLORS } from './tools.js';
-import { CATALOG, MOUNT_NAMES } from './furniture.js';
+import { CATALOG, MOUNT_NAMES, CATALOG_TABS, tabOf } from './furniture.js';
 import { TRACKS } from './music.js';
+import { BIRD_COLORS, BIRD_KINDS, BIRD_ROWS, BIRD_DEFAULT, BirdEditor, randomLook, hexOf } from './bird.js';
+import { TONES, TONE_KEYS } from './furniture.js';
 import { drawPage, pageCount, isNoteType, NOTE_TONES, CASE_CAPACITY } from './notes.js';
 
 const VR_TOOLS = ['hand', 'pen', 'eraser', 'text', 'image', 'furniture'];
@@ -111,6 +113,7 @@ export class XRMode {
 
   onEnd() {
     const app = this.app;
+    this.stopGrabEdit();
     this.exitThink(true);
     if (this.hintMesh && this.hintMesh.parent) this.hintMesh.parent.remove(this.hintMesh);
     this.active = false;
@@ -203,6 +206,8 @@ export class XRMode {
     const p = this.panelHit(r);
     if (p) { c.onPanel = true; this.pressPanel(p); return; }
     c.onPanel = false;
+    // 高さ・角度の編集中：トリガーを押しているあいだ、選んだ家具が手について動く
+    if (this.grabEdit) { this.startGrab(c); return; }
     this.toolOwner = c;
     this.app.tools.active.down(r, {});
   }
@@ -211,6 +216,7 @@ export class XRMode {
     if (!c.down) return;
     c.down = false;
     if (c.onPanel) { c.onPanel = false; return; }
+    if (this.grab && this.grab.c === c) { this.endGrab(); return; }
     if (this.toolOwner === c) { this.app.tools.active.up(this.rayOf(c), {}); this.toolOwner = null; }
   }
 
@@ -259,6 +265,7 @@ export class XRMode {
     this.setHover(panelHover);
     this.followView(dt);
 
+    if (this.grab) this.updateGrab();
     // ツール：ホバーとドラッグ中の移動
     const owner = this.toolOwner;
     if (this.thinking) { /* 思考モード：ツールは使わない */ }
@@ -538,6 +545,64 @@ export class XRMode {
     if (left <= 0) m.visible = false;
   }
 
+  // ---------- 高さ・角度の編集（家具を手でつかんで動かす） ----------
+  startGrabEdit(o) {
+    if (!o || o.kind !== 'furniture') return;
+    this.grabEdit = o;
+    this.notify('トリガーを押したまま手を動かすと家具がついてきます。離すとその場所に固定');
+  }
+  stopGrabEdit() { if (this.grab) this.endGrab(); this.grabEdit = null; this.panelDirty = true; }
+  startGrab(c) {
+    const o = this.grabEdit;
+    if (!o || !this.app.world.furniture.has(o.id)) { this.grabEdit = null; return; }
+    o.root.updateMatrixWorld(true);
+    c.ray.updateMatrixWorld(true);
+    this.grab = {
+      c, obj: o,
+      // 手に対する家具の相対的な位置・向き（つかんだ瞬間のまま保つ）
+      rel: new THREE.Matrix4().copy(c.ray.matrixWorld).invert().multiply(o.root.matrixWorld),
+      before: { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale, tiltX: o.state.tiltX || 0, tiltY: o.state.tiltY || 0, lift: o.state.lift || 0 },
+    };
+    // つかんでいるあいだは当たり判定を消す
+    o.grabbed = true; this.app.world._colliders = null;
+    sfx.pick();
+  }
+  updateGrab() {
+    const g = this.grab, o = g.obj;
+    g.c.ray.updateMatrixWorld(true);
+    const world = new THREE.Matrix4().multiplyMatrices(g.c.ray.matrixWorld, g.rel);
+    const local = new THREE.Matrix4().copy(o.host.group.matrixWorld).invert().multiply(world);
+    const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    local.decompose(pos, q, sc);
+    o.root.position.copy(pos); o.root.quaternion.copy(q);
+    o.root.updateMatrixWorld(true);
+  }
+  endGrab() {
+    const g = this.grab; this.grab = null;
+    if (!g) return;
+    const o = g.obj, w = this.app.world, t = this.app.tools;
+    o.grabbed = false;
+    // 置いた面から見た位置・向き → 位置（x, y）・回転・傾き・浮かせた高さ
+    const e = new THREE.Euler().setFromQuaternion(o.root.quaternion, 'ZXY');
+    const lift = Math.max(0, Math.min(3, o.root.position.z));
+    const after = { host: o.host, x: o.root.position.x, y: o.root.position.y, rot: e.z, scale: o.scale, tiltX: Math.abs(e.x) < 0.005 ? 0 : e.x, tiltY: Math.abs(e.y) < 0.005 ? 0 : e.y, lift: lift < 0.005 ? 0 : lift };
+    const apply = v => {
+      if (!w.furniture.has(o.id)) return;
+      o.state.tiltX = v.tiltX; o.state.tiltY = v.tiltY; o.state.lift = v.lift;
+      w.attach(o, v.host, v.x, v.y, v.rot, v.scale);
+      if (t.selected === o) this.app.ui.onSelectionChange(o);
+      this.panelDirty = true;
+    };
+    apply(after);
+    // 置き直したあとの実際の位置（面からはみ出さないよう調整された分も含む）
+    const fixed = { ...after, x: o.x, y: o.y };
+    this.app.history.push({ undo: () => apply(g.before), redo: () => apply(fixed) });
+    w._colliders = null;
+    this.app.markDirty();
+    sfx.place();
+    this.notify(after.lift ? `${Math.round(after.lift * 100)}cm 浮かせて固定しました` : '固定しました');
+  }
+
   // ---------- ノート（パレットで読む・編集する） ----------
   openNote(ref, page = null) {
     if (this.thinking) this.exitThink(true);
@@ -596,6 +661,32 @@ export class XRMode {
     B(400, 590, 588, 84, '閉じる', () => { this.mode = 'main'; });
     // ページそのものを押しても拡大
     B(36, 80, 340, 481, '', () => { this.mode = 'notezoom'; }, { ghost: true });
+  }
+
+  // 水飲み鳥の見た目（変えるとすぐ反映）
+  drawBird(x, B, font) {
+    const ed = this.birdEd;
+    if (!ed || !this.app.world.furniture.has(ed.furn.id)) { this.mode = 'main'; return; }
+    const look = ed.look, furn = ed.furn;
+    x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 32px ${font}`; x.fillText('水飲み鳥の見た目', 36, 110);
+    const rows = BIRD_ROWS.filter(([k]) => !(k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')));
+    const y0 = 140, rh = 60;
+    const all = [...rows, ['tone', '台', 'tone']];
+    all.forEach(([k, label, type], i) => {
+      const y = y0 + i * rh;
+      x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `400 24px ${font}`; x.fillText(label, 40, y + 26);
+      const entries = type === 'color' ? Object.keys(BIRD_COLORS[k]) : type === 'kind' ? Object.keys(BIRD_KINDS[k]) : TONE_KEYS;
+      const bw = type === 'kind' ? Math.min(150, Math.floor(830 / entries.length) - 8) : 72;
+      entries.forEach((v, j) => {
+        const on = (k === 'tone' ? furn.tone : look[k]) === v;
+        const set = () => ed.set(k, v);
+        if (type === 'kind') B(170 + j * (bw + 8), y, bw, 52, BIRD_KINDS[k][v], set, { on, small: true });
+        else B(170 + j * 80, y, bw, 52, '', set, { on, color: type === 'tone' ? '#' + TONES[v].color.toString(16).padStart(6, '0') : hexOf(k, v) });
+      });
+    });
+    B(36, 660, 300, 80, 'おまかせ', () => ed.setAll(randomLook(), TONE_KEYS[Math.floor(Math.random() * TONE_KEYS.length)]));
+    B(348, 660, 300, 80, '最初の見た目', () => ed.setAll({ ...BIRD_DEFAULT }, 'oak'));
+    B(660, 660, 328, 80, '決定', () => { ed.finish(); this.birdEd = null; this.mode = 'main'; }, { primary: true });
   }
 
   // パレットいっぱいにページを出す
@@ -684,6 +775,22 @@ export class XRMode {
       this.drawSettings(x, B, font);
     } else if (this.mode === 'note') {
       this.drawNote(x, B, font);
+    } else if (this.mode === 'grab') {
+      const o = this.grabEdit;
+      if (!o || !app.world.furniture.has(o.id)) { this.grabEdit = null; this.mode = 'main'; }
+      else {
+        x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 36px ${font}`; x.fillText(`${o.def.name}の高さ・角度`, 36, 120);
+        x.fillStyle = '#5a5a60'; x.font = `400 26px ${font}`;
+        ['トリガーを押したまま手を動かすと、家具が手について動きます。', '手の高さと傾きのとおりに動かせます。', 'トリガーを離すと、その場所・その角度で固定されます。', '（つかんでいるあいだは、家具にぶつかりません）'].forEach((l, i) => x.fillText(l, 40, 180 + i * 42));
+        const deg = v => Math.round((v || 0) * 180 / Math.PI) + '°';
+        x.fillStyle = '#2b2b2e'; x.font = `500 28px ${font}`;
+        x.fillText(`傾き 前後 ${deg(o.state.tiltX)}・左右 ${deg(o.state.tiltY)}　高さ ${o.state.lift ? '+' + Math.round(o.state.lift * 100) + 'cm' : '置いた面の上'}`, 40, 380);
+        B(36, 420, 470, 96, '水平・元の高さに戻す', () => app.tools.resetPoseSelected(), { small: true });
+        B(518, 420, 470, 96, '元に戻す (X)', () => app.undo(), { disabled: !app.history.canUndo });
+        B(36, 620, 952, 96, '編集を終える', () => { this.stopGrabEdit(); this.mode = 'main'; }, { primary: true });
+      }
+    } else if (this.mode === 'bird') {
+      this.drawBird(x, B, font);
     } else if (this.mode === 'notezoom') {
       this.drawNoteZoom(x, B, font);
     } else if (this.mode === 'shelf') {
@@ -731,6 +838,11 @@ export class XRMode {
         x.fillStyle = '#2b2b2e'; x.textAlign = 'center'; x.font = `500 32px ${font}`;
         x.fillText(`太さ ${st[key] < 1 ? st[key].toFixed(2) : st[key].toFixed(1)} cm`, 401, ry + 45);
         if (cur === 'pen') B(786, ry, 202, 90, st.smoothing > 0.2 ? '補正 あり' : '補正 なし', () => { st.smoothing = st.smoothing > 0.2 ? 0 : 0.35; });
+        // 浮遊モード：コントローラーの先の空中に描く
+        if (cur === 'pen') {
+          B(36, ry + 110, 300, 84, st.shape === 'air' ? '浮遊モード：オン' : '浮遊モード：オフ', () => { st.shape = st.shape === 'air' ? 'free' : 'air'; }, { on: st.shape === 'air' });
+          if (st.shape === 'air') B(348, ry + 110, 300, 84, '最後の浮遊線を消す', () => this.app.removeAirStrokes(false), { small: true, disabled: !this.app.world.airStrokes.size });
+        }
       } else if (cur === 'image') {
         const it = tools.tools.image, p = it.pending;
         B(36, cy, 300, 90, '写真を選ぶ', () => this.chooseImage(), { primary: !p });
@@ -751,8 +863,8 @@ export class XRMode {
         x.fillStyle = p ? '#4d8dff' : '#85858b'; x.textAlign = 'left'; x.font = `400 24px ${font}`;
         x.fillText(p ? '貼りたい場所をトリガーで選ぶと貼れます' : '写真を選ぶか、付箋の色を選んでください', 40, cy + 286);
       } else if (cur === 'furniture') {
-        ['floor', 'wall', 'ceiling', 'small'].forEach((m, i) => B(36 + i * 160, cy, 148, 70, MOUNT_NAMES[m], () => { this.catMount = m; this.catIndex = 0; this.selectCatalog(); }, { on: this.catMount === m }));
-        const list = CATALOG.filter(c => c.mount === this.catMount && !c.hidden);
+        CATALOG_TABS.forEach((m, i) => B(36 + i * 146, cy, 138, 70, MOUNT_NAMES[m], () => { this.catMount = m; this.catIndex = 0; this.selectCatalog(); }, { on: this.catMount === m }));
+        const list = CATALOG.filter(c => tabOf(c) === this.catMount && !c.hidden);
         const item = list[this.catIndex % list.length];
         B(36, cy + 90, 110, 170, '‹', () => { this.catIndex = (this.catIndex - 1 + list.length) % list.length; this.selectCatalog(); }, { big: true });
         B(632, cy + 90, 110, 170, '›', () => { this.catIndex = (this.catIndex + 1) % list.length; this.selectCatalog(); }, { big: true });
@@ -774,6 +886,8 @@ export class XRMode {
           if (o.kind === 'furniture' && w.isOpenable(o)) add(w.anyOpen(o) ? '閉める' : '開ける', () => { const op = w.anyOpen(o); w.setAllOpen(o, !op); (op ? sfx.closeDrawer : sfx.openDrawer).call(sfx); app.markDirty(); });
           if (o.kind === 'furniture' && w.hasLight(o)) add(o.state.light !== false ? '消灯' : '点灯', () => { w.setLight(o, o.state.light === false); app.markDirty(); });
           if (app.monitors.isMonitor(o)) add('次の画面', () => app.monitors.next(o), 180);
+          if (o.kind === 'furniture') add('高さ・角度', () => { this.startGrabEdit(o); this.mode = 'grab'; }, 170);
+          if (o.kind === 'furniture' && o.type === 'drinkingbird') add('見た目', () => { this.birdEd = new BirdEditor(app, o); this.mode = 'bird'; }, 150);
           if (o.kind === 'furniture' && o.type === 'gramophone') {
             const playing = app.music.isPlaying(o) ? o.state.track : null;
             TRACKS.forEach((tr, k) => B(36 + k * 192, cy + 200, 180, 84, tr.name, () => app.music.play(o, tr.id), { on: playing === tr.id }));
@@ -974,7 +1088,7 @@ export class XRMode {
   }
 
   selectCatalog() {
-    const list = CATALOG.filter(c => c.mount === this.catMount && !c.hidden);
+    const list = CATALOG.filter(c => tabOf(c) === this.catMount && !c.hidden);
     const item = list[this.catIndex % list.length];
     const st = this.app.tools.state;
     st.furnitureType = item.id; st.furnitureTone = null; st.furnitureState = null; st.fromShelf = null;

@@ -1,12 +1,15 @@
+import * as THREE from './lib/three.module.min.js';
 // 画面・HUD・パネル・モーダル
 import { settings, saveSettings, resetSettings, isTouchDevice } from './settings.js';
 import { PEN_COLORS, SHAPES, FONTS, TOOL_ORDER, TOOL_INFO } from './tools.js';
-import { CATALOG, TONES, TONE_KEYS, MOUNT_NAMES, currentMonth, tonesFor } from './furniture.js';
+import { CATALOG, TONES, TONE_KEYS, MOUNT_NAMES, CATALOG_TABS, tabOf, PRIM_DIMS, primDims, currentMonth, tonesFor } from './furniture.js';
 import { isNoteType } from './notes.js';
+import { BIRD_COLORS, BIRD_KINDS, BIRD_ROWS, BIRD_DEFAULT, BirdEditor, randomLook, hexOf } from './bird.js';
 import { TRACKS } from './music.js';
 import { PAGES as MONITOR_PAGES } from './monitors.js';
 import { sfx } from './audio.js';
 import { downloadBlob, thumbFileName } from './storage.js';
+import { KEY_ACTIONS, KEY_GROUPS, keysOf, keyLabel, labelOf, assign, unassign, resetKeys, comboOf, isModifier, isReserved } from './keys.js';
 
 const svg = (inner, vb = '0 0 24 24') => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
 export const ICONS = {
@@ -323,6 +326,10 @@ export class UI {
     row('照準を表示', null, toggle('showCrosshair'));
     row('操作ヒントを表示', null, toggle('showHints'));
     row('画質', '低いほど動作が軽くなります', seg('pixelRatio', [[1, '軽量'], [1.5, '標準'], [2, '高精細']]));
+    section('キーボード（PC）');
+    const kb = document.createElement('button'); kb.className = 'btn small'; kb.textContent = 'キーの割り当てを変える';
+    kb.onclick = () => { sfx.click(); this.openKeyBindings(); };
+    row('キーの割り当て', '移動・ツール・編集などのキーを自由に変えられます（? キーでも開けます）', kb);
     section('音');
     row('効果音の音量', null, range('volume', 0, 1, 0.05, pct));
     row('環境音', '低音・風・雨などの音と、置いてある家具やドアから聞こえる音', toggle('ambient'));
@@ -345,14 +352,30 @@ export class UI {
   }
 
   // ================= HUD =================
+  // ツールのボタンに、割り当てたキーを表示する
+  refreshKeyLabels() {
+    document.querySelectorAll('#toolbar .tool-btn[data-tool]').forEach(b => {
+      const k = labelOf('tool_' + b.dataset.tool, 1);
+      b.querySelector('kbd').textContent = k;
+      b.title = `${TOOL_INFO[b.dataset.tool].name}（${TOOL_INFO[b.dataset.tool].desc}）${k ? ' ' + k : ''}`;
+    });
+    const th = document.getElementById('btn-think');
+    if (th) { const k = labelOf('think', 1); th.title = '思考（ボタンを消して、歩き回りながら考える）' + (k ? ' ' + k : ''); }
+    this.updateHint();
+  }
+
+  toggleFullscreen() { return toggleFullscreen(this); }
+
   setupHud() {
+    window.addEventListener('keys-changed', () => this.refreshKeyLabels());
+    requestAnimationFrame(() => this.refreshKeyLabels());
     const tb = this.$('toolbar');
     for (const name of TOOL_ORDER) {
       const b = document.createElement('button');
       b.className = 'tool-btn'; b.dataset.tool = name;
-      b.innerHTML = `${ICONS[name]}<span>${TOOL_INFO[name].name}</span><kbd>${TOOL_INFO[name].key}</kbd>`;
+      b.innerHTML = `${ICONS[name]}<span>${TOOL_INFO[name].name}</span><kbd></kbd>`;
       if (name === 'pen' || name === 'text') b.insertAdjacentHTML('beforeend', '<i class="swatch-dot"></i>');
-      b.title = `${TOOL_INFO[name].name}（${TOOL_INFO[name].desc}） ${TOOL_INFO[name].key}`;
+      b.title = `${TOOL_INFO[name].name}（${TOOL_INFO[name].desc}）`;
       b.onclick = () => { this.app.tools.select(name); };
       tb.appendChild(b);
     }
@@ -528,7 +551,7 @@ export class UI {
     const group = (...kids) => { const g = el('div', 'tp-group'); kids.forEach(k => k && g.appendChild(k)); p.appendChild(g); return g; };
     const sep = () => p.appendChild(el('div', 'tp-sep'));
     const label = t => el('span', 'tp-label', t);
-    const chip = (text, on, fn, cls = '') => { const b = el('button', 'chip ' + cls + (on ? ' on' : ''), text); b.onclick = () => { sfx.click(); fn(); }; return b; };
+    const chip = (text, on, fn, cls = '') => { const b = el('button', 'chip ' + cls + (on ? ' on' : ''), text); if (cls.includes('disabled')) b.disabled = true; b.onclick = () => { sfx.click(); fn(); }; return b; };
     const slider = (min, max, value, fmt, onInput, log = false) => {
       const r = el('input', 'tp-range'); r.type = 'range';
       const toS = v => log ? (Math.log(v) - Math.log(min)) / (Math.log(max) - Math.log(min)) * 100 : (v - min) / (max - min) * 100;
@@ -562,6 +585,13 @@ export class UI {
       group(label('太さ'), ...slider(0.15, 15, st.penSize, v => v < 1 ? v.toFixed(2) + 'cm' : v.toFixed(1) + 'cm', v => { st.penSize = v; }, true));
       group(label('濃さ'), ...slider(0.1, 1, st.opacity, v => Math.round(v * 100) + '%', v => { st.opacity = v; }));
       group(label('補正'), ...slider(0, 0.9, st.smoothing, v => Math.round(v * 100) + '%', v => { st.smoothing = v; }));
+      if (st.shape === 'air') {
+        // 浮遊モード：空中に描く。描いた線には当たり判定がないので、消すのはここから
+        sep();
+        group(label('距離'), ...slider(0.3, 4, st.airDist, v => v.toFixed(2) + 'm', v => { st.airDist = v; }));
+        const w = this.app.world, n = w ? w.airStrokes.size : 0;
+        group(chip('最後の浮遊線を消す', false, () => this.app.removeAirStrokes(false), n ? '' : 'disabled'), chip('浮遊線をすべて消す', false, () => this.app.removeAirStrokes(true), n ? '' : 'disabled'));
+      }
     } else if (name === 'eraser') {
       group(label('太さ'), ...slider(0.5, 60, st.eraserSize, v => v.toFixed(1) + 'cm', v => { st.eraserSize = v; }, true));
       group(label(isTouchDevice ? '面の正面を向くと消しやすくなります' : 'Shift: 直線で消す ／ ホイール: 太さ'));
@@ -583,15 +613,31 @@ export class UI {
       }
       if (!it.pending || !it.pending.sticky) group(label('大きさ'), ...slider(0.15, 4, st.imageSize, v => v.toFixed(2) + 'm', v => { st.imageSize = v; }, true));
       if (it.pending) {
-        if (isTouchDevice) group(chip('照準の位置に貼る', true, () => it.place()));
+        group(chip('照準の位置に貼る' + (isTouchDevice || !labelOf('place', 1) ? '' : `（${labelOf('place', 1)}）`), true, () => { it.hover({ x: 0, y: 0 }); it.place(); }));
         group(label(isTouchDevice ? '貼りたい場所をタップ' : '貼りたい場所をクリック'));
       }
     } else if (name === 'furniture') {
       this.buildCatalog(p);
     } else if (name === 'hand') {
       const o = tools.selected;
+      const multiChip = () => isTouchDevice ? chip(tools.multiMode ? '複数選択中' : '複数選択', tools.multiMode, () => { tools.multiMode = !tools.multiMode; this.toast(tools.multiMode ? 'タップで選択に足す・外す' : '複数選択を終えました', 1500); this.updateToolPanel(); }) : null;
       if (!o) {
-        group(label(isTouchDevice ? 'タップで選択／選択中のものはドラッグで移動／ドアをタップで退出' : 'クリックで選択・ドラッグで移動／ドアをクリックで退出'));
+        group(label(isTouchDevice ? 'タップで選択／選択中のものはドラッグで移動／ドアをタップで退出' : 'クリックで選択・ドラッグで移動・Shift＋クリックで複数選択／ドアをクリックで退出'));
+        if (isTouchDevice) group(multiChip());
+      } else if (tools.multi.length) {
+        // 複数選んでいるとき：まとめて動かす・グループ・複製・削除
+        const sel = tools.selection, grouped = sel.some(x => tools.groupOf(x));
+        const allOneGroup = grouped && sel.every(x => tools.groupOf(x) && tools.groupOf(x) === tools.groupOf(sel[0]));
+        group(el('span', 'sel-title', `${sel.length} 個を選択中${allOneGroup ? '（グループ）' : ''}`));
+        sep();
+        group(label('ドラッグでまとめて移動'));
+        { const ib2 = (icon, t2, fn) => { const b = el('button', 'chip'); b.innerHTML = icon; b.title = t2; b.style.padding = '4px 7px'; b.querySelector('svg').style.cssText = 'width:18px;height:18px;display:block'; b.onclick = () => fn(); return b; };
+          group(label('まとめて回転'), ib2(ICONS.rotL, '左に回転 (Shift+R)', () => tools.rotateSelected(-1)), ib2(ICONS.rotR, '右に回転 (R)', () => tools.rotateSelected(1))); }
+        group(chip('上の物も選ぶ', false, () => tools.selectContents()), multiChip());
+        group(allOneGroup ? chip('グループを解除', false, () => tools.ungroupSelected()) : chip('グループにする', false, () => tools.groupSelected()), grouped && !allOneGroup ? chip('グループを解除', false, () => tools.ungroupSelected()) : null);
+        sep();
+        group(chip('まとめて複製', false, () => tools.duplicateSelected()), chip('まとめて削除', false, () => tools.deleteSelected(), 'danger'));
+        group(chip('選択解除', false, () => tools.setSelected(null)));
       } else {
         const title = o.kind === 'image' ? (o.isText ? '文字' : o.isSticky ? '付箋' : '画像') : o.def.name;
         group(el('span', 'sel-title', title));
@@ -611,6 +657,27 @@ export class UI {
         }
         sep();
         const world = this.app.world;
+        // 角度・高さ（空中に固定）、オブジェクトの寸法
+        if (o.kind === 'furniture') {
+          const deg = v => Math.round((v || 0) * 180 / Math.PI) + '°';
+          group(label('傾き'), chip('前', false, () => tools.tiltSelected('x', 1)), chip('後', false, () => tools.tiltSelected('x', -1)),
+            chip('左', false, () => tools.tiltSelected('y', -1)), chip('右', false, () => tools.tiltSelected('y', 1)),
+            el('span', 'tp-val', `${deg(o.state.tiltX)} / ${deg(o.state.tiltY)}`));
+          group(label('高さ'), chip('下げる', false, () => tools.liftSelected(-1)), chip('上げる', false, () => tools.liftSelected(1)),
+            el('span', 'tp-val', o.state.lift ? `+${Math.round(o.state.lift * 100)}cm 浮かせて固定` : '置いた面の上'));
+          if (o.state.tiltX || o.state.tiltY || o.state.lift) group(chip('水平・元の高さに戻す', false, () => tools.resetPoseSelected()));
+          if (PRIM_DIMS[o.type]) {
+            const dm = primDims(o.type, o.state), use = PRIM_DIMS[o.type].use;
+            const names = { w: o.type === 'rod' || o.type === 'cylinder' || o.type === 'cone' || o.type === 'ring' ? '太さ' : '幅', h: o.type === 'rod' ? '長さ' : o.type === 'plank' || o.type === 'ring' ? '厚み' : '高さ', d: '奥行' };
+            if (o.type === 'ring') names.w = '直径';
+            for (const k of use) group(label(names[k]), chip('−', false, () => tools.resizeSelected(k, -1)), el('span', 'tp-val', Math.round(dm[k] * 1000) / 10 + 'cm'), chip('＋', false, () => tools.resizeSelected(k, 1)));
+          }
+          sep();
+        }
+        // 座る
+        if (o.kind === 'furniture' && this.app.seatOf(o)) { group(chip('座る', false, () => this.app.sitOn(o))); sep(); }
+        // 水飲み鳥の見た目
+        if (o.kind === 'furniture' && o.type === 'drinkingbird') { group(chip('見た目を変える', false, () => this.openBirdEditor(o))); sep(); }
         // ノートと本棚
         if (this.app.notes.isNoteThing(o)) {
           const N = this.app.notes;
@@ -652,6 +719,7 @@ export class UI {
         }
         const hasDraw = o.kind === 'image' || Object.keys(o.surfaces).length > 0;
         group(chip('複製', false, () => tools.duplicateSelected()), hasDraw ? chip('描いた線を消す', false, () => tools.clearSelectedDrawing()) : null, chip('削除', false, () => tools.deleteSelected(), 'danger'));
+        group(this.app.world.collectTree(o).length > 1 ? chip('上の物も選ぶ', false, () => tools.selectContents()) : null, multiChip(), tools.groupOf(o) ? chip('グループを解除', false, () => tools.ungroupSelected()) : null);
         group(chip('選択解除', false, () => tools.setSelected(null)));
       }
     }
@@ -663,7 +731,7 @@ export class UI {
     const ft = tools.tools.furniture;
     const wrap = document.createElement('div'); wrap.id = 'catalog';
     const tabs = document.createElement('div'); tabs.className = 'cat-tabs';
-    for (const m of ['floor', 'wall', 'ceiling', 'small']) {
+    for (const m of CATALOG_TABS) {
       const b = document.createElement('button');
       b.className = 'chip' + (this.catalogMount === m ? ' on' : '');
       b.textContent = MOUNT_NAMES[m];
@@ -686,14 +754,13 @@ export class UI {
       const rl = document.createElement('button'); rl.className = 'chip'; rl.textContent = '回転'; rl.title = 'R / 右クリック / ホイール';
       rl.onclick = () => ft.rotate(1);
       tabs.appendChild(rl);
-      if (isTouchDevice) {
-        const pl = document.createElement('button'); pl.className = 'chip on'; pl.textContent = '照準の位置に置く';
-        pl.onclick = () => { ft.hover({ x: 0, y: 0 }); ft.place(); };
-        tabs.appendChild(pl);
-      }
+      // 照準（画面の中心）の位置に置く（スマホ・PC）
+      const pl = document.createElement('button'); pl.className = 'chip on'; pl.textContent = '照準の位置に置く' + (isTouchDevice || !labelOf('place', 1) ? '' : `（${labelOf('place', 1)}）`);
+      pl.onclick = () => { ft.hover({ x: 0, y: 0 }); ft.place(); };
+      tabs.appendChild(pl);
     }
     const grid = document.createElement('div'); grid.className = 'cat-grid';
-    for (const c of CATALOG.filter(c => c.mount === this.catalogMount && !c.hidden)) {
+    for (const c of CATALOG.filter(c => tabOf(c) === this.catalogMount && !c.hidden)) {
       const b = document.createElement('button');
       b.className = 'cat-item' + (st.furnitureType === c.id ? ' on' : '');
       const img = document.createElement('img'); img.alt = '';
@@ -716,6 +783,51 @@ export class UI {
     const sl = this._catScroll || 0;
     requestAnimationFrame(() => { grid.scrollLeft = sl; });
     grid.addEventListener('scroll', () => { this._catScroll = grid.scrollLeft; });
+  }
+
+  // 水飲み鳥の見た目を変える画面（変えるとすぐ部屋の鳥にも反映される）
+  openBirdEditor(furn) {
+    const ed = new BirdEditor(this.app, furn);
+    sfx.open();
+    this.openModal((box, close) => {
+      box.innerHTML = `<div class="note-head"><h3>水飲み鳥の見た目</h3><button class="icon-btn note-x" aria-label="閉じる">✕</button></div>
+        <div class="bird-preview"><img alt=""></div><div class="bird-rows"></div>
+        <div class="row"><button class="btn" data-a="random">おまかせ</button><button class="btn" data-a="reset">最初の見た目</button><button class="btn primary" data-a="ok">決定</button></div>`;
+      const img = box.querySelector('img'), rows = box.querySelector('.bird-rows');
+      const preview = () => { img.src = this.app.renderThumb('drinkingbird', { tone: furn.tone, props: furn.state, size: 360, fit: 0.6, dir: new THREE.Vector3(0.55, 0.2, 1) }); };
+      const render = () => {
+        rows.innerHTML = '';
+        const look = ed.look;
+        const row = (label, items) => {
+          const r = document.createElement('div'); r.className = 'bird-row';
+          const l = document.createElement('span'); l.className = 'bird-label'; l.textContent = label;
+          const c = document.createElement('div'); c.className = 'bird-opts';
+          items.forEach(it => c.appendChild(it));
+          r.append(l, c); rows.appendChild(r);
+        };
+        const pickBtn = (key, value, on, html, title, color) => {
+          const b = document.createElement('button');
+          b.className = (color ? 'tone' : 'chip') + (on ? ' on' : '');
+          if (color) { b.style.background = color; b.title = title; } else b.textContent = html;
+          b.onclick = () => { (color ? sfx.color : sfx.click).call(sfx); ed.set(key, value); render(); preview(); };
+          return b;
+        };
+        for (const [k, label, type] of BIRD_ROWS) {
+          if (k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')) continue;
+          const items = type === 'color'
+            ? Object.entries(BIRD_COLORS[k]).map(([v, [n]]) => pickBtn(k, v, look[k] === v, '', n, hexOf(k, v)))
+            : Object.entries(BIRD_KINDS[k]).map(([v, n]) => pickBtn(k, v, look[k] === v, n));
+          row(label, items);
+        }
+        row('台', TONE_KEYS.map(k => pickBtn('tone', k, furn.tone === k, '', TONES[k].name, '#' + TONES[k].color.toString(16).padStart(6, '0'))));
+      };
+      const done = () => { ed.finish(); this.onSelectionChange(furn); close(); };
+      box.querySelector('.note-x').onclick = () => { sfx.click(); done(); };
+      box.querySelector('[data-a=ok]').onclick = () => { sfx.click(); done(); };
+      box.querySelector('[data-a=random]').onclick = () => { sfx.color(); ed.setAll(randomLook(), TONE_KEYS[Math.floor(Math.random() * TONE_KEYS.length)]); render(); preview(); };
+      box.querySelector('[data-a=reset]').onclick = () => { sfx.click(); ed.setAll({ ...BIRD_DEFAULT }, 'oak'); render(); preview(); };
+      render(); preview();
+    }, { className: 'note-modal bird-modal', onClose: () => ed.finish() });
   }
 
   thumb(type) {
@@ -745,28 +857,103 @@ export class UI {
     const h = this.$('hint');
     if (isTouchDevice || !this.app.tools) { h.innerHTML = ''; return; }
     const mode = this.app.input.mode;
-    const lines = ['WASD 移動　Q/E・1〜6 ツール'];
+    const L = id => labelOf(id, 1) || '—';
+    const mv = ['forward', 'left', 'back', 'right'].map(id => labelOf(id, 1)).join('');
+    const lines = [`${mv} 移動　${L('prevTool')}/${L('nextTool')}・${L('tool_hand')}〜${L('tool_furniture')} ツール　${L('interact')} 調べる`];
     const n = this.app.tools.current;
-    if (n === 'pen') lines.push('クリックで描く　Shift 直線　C 色　ホイール 太さ');
+    if (n === 'pen') lines.push(`クリックで描く　Shift 直線　${L('nextColor')} 色　ホイール 太さ`);
     if (n === 'eraser') lines.push('クリックで消す　ホイール 太さ');
-    if (n === 'hand') lines.push('クリック 選択　ドラッグ 移動　R 回転　Del 削除');
-    if (n === 'furniture') lines.push('クリックで置く　R・右クリック 回転');
+    if (n === 'hand') lines.push(`クリック 選択　ドラッグ 移動　${L('rotate')} 回転　${L('delete')} 削除　${L('copy')}/${L('paste')} コピー・貼り付け`);
+    if (n === 'furniture') lines.push(`クリックで置く　${L('rotate')}・右クリック 回転`);
     if (n === 'image') lines.push('クリックで貼る　ホイール 大きさ');
     if (n === 'text') lines.push('クリックした場所に文字を書く');
-    lines.push(mode === 'lock' ? 'F カーソルモード（文字を書くのに便利）' : 'F 照準モード　右ドラッグ 視点');
-    lines.push('G 正面を向く　Z ズーム　Ctrl+Z 元に戻す　H ヘルプ');
+    lines.push(mode === 'lock' ? `${L('toggleMode')} カーソルモード（文字を書くのに便利）` : `${L('toggleMode')} 照準モード　右ドラッグ 視点`);
+    lines.push(`${L('face')} 正面を向く　${L('zoom')} ズーム　${L('undo')} 元に戻す　${L('help')} ヘルプ　${L('keys')} キー`);
     h.innerHTML = lines.map(l => `<div>${l}</div>`).join('');
+  }
+
+  // ---------- キーの割り当て ----------
+  openKeyBindings() {
+    if (this.modals.find(m => m.box.classList.contains('keys-modal'))) return;
+    sfx.open();
+    this.openModal((box, close) => {
+      box.innerHTML = `<div class="note-head"><h3>キーの割り当て</h3><button class="icon-btn note-x" aria-label="閉じる">✕</button></div>
+        <p>キーを押すと、その操作になります。キーを押して変えられます（右クリックで外す、＋で追加）。Esc はメニュー・選択の解除に使うので割り当てられません。</p>
+        <div class="keys-list"></div>
+        <div class="row"><button class="btn" data-a="reset">初期設定に戻す</button><button class="btn primary" data-a="close">閉じる</button></div>`;
+      const list = box.querySelector('.keys-list');
+      let capturing = null; // { id, index, el }
+      const render = () => {
+        list.innerHTML = '';
+        for (const g of KEY_GROUPS) {
+          const h = document.createElement('div'); h.className = 'set-section'; h.textContent = g; list.appendChild(h);
+          for (const a of KEY_ACTIONS.filter(a => a.group === g)) {
+            const r = document.createElement('div'); r.className = 'key-row';
+            const n = document.createElement('span'); n.className = 'key-name'; n.textContent = a.name;
+            const ks = document.createElement('div'); ks.className = 'key-chips';
+            keysOf(a.id).forEach((k, i) => {
+              const b = document.createElement('button'); b.className = 'key-chip'; b.textContent = keyLabel(k);
+              b.title = 'クリックして別のキーを押すと変わります。右クリックで外します';
+              b.onclick = () => startCapture(a.id, i, b);
+              b.oncontextmenu = ev => { ev.preventDefault(); unassign(a.id, i); sfx.remove(); render(); };
+              ks.appendChild(b);
+            });
+            if (keysOf(a.id).length < 3) {
+              const add = document.createElement('button'); add.className = 'key-chip add'; add.textContent = keysOf(a.id).length ? '＋' : '未設定 ＋';
+              add.onclick = () => startCapture(a.id, null, add);
+              ks.appendChild(add);
+            }
+            r.append(n, ks); list.appendChild(r);
+          }
+        }
+      };
+      const startCapture = (id, index, el) => {
+        if (capturing) capturing.el.classList.remove('wait');
+        capturing = { id, index, el };
+        el.classList.add('wait'); el.textContent = 'キーを押す…';
+        sfx.click();
+      };
+      const onKey = e => {
+        if (!box.isConnected) { window.removeEventListener('keydown', onKey, true); return; }
+        if (!capturing) return;
+        e.preventDefault(); e.stopPropagation();
+        if (isReserved(e.code)) { capturing = null; render(); return; } // Esc：やめる
+        const a = KEY_ACTIONS.find(x => x.id === capturing.id);
+        // 修飾キーだけ押したとき：押しているあいだ効く操作（走るなど）にはそのまま使う。ほかは次のキーを待つ
+        if (isModifier(e.code) && !a.hold) return;
+        const combo = a.hold ? e.code : comboOf(e);
+        const removed = assign(capturing.id, capturing.index, combo);
+        capturing = null;
+        sfx.color();
+        if (removed.length) this.toast(`${keyLabel(combo)} を「${removed.join('」「')}」から外しました`, 2600);
+        render();
+      };
+      window.addEventListener('keydown', onKey, true);
+      box.querySelector('.note-x').onclick = () => { sfx.click(); close(); };
+      box.querySelector('[data-a=close]').onclick = () => { sfx.click(); close(); };
+      box.querySelector('[data-a=reset]').onclick = async () => {
+        if (await this.confirm('キーの割り当てを初期設定に戻す', 'すべての操作のキーを最初の割り当てに戻します。', '戻す')) { resetKeys(); render(); }
+      };
+      render();
+    }, { className: 'keys-modal' });
   }
 
   toggleHelp() {
     if (this.modals.find(m => m.box.classList.contains('help'))) { this.closeTopModal(); return; }
+    const L = id => labelOf(id) || '（未設定）';
     const desk = [
-      ['WASD / 矢印', '移動'], ['マウス', '視点'], ['クリック', 'ツールを使う'], ['Q / E', 'ツール切替'], ['1〜6', 'ツールを選ぶ'],
-      ['F', '照準モード ⇄ カーソルモード'], ['右ドラッグ', '視点（カーソルモード）'], ['G', '見ている面の正面を向く'], ['Z', 'ズーム'],
-      ['C / Shift+C', 'ペンの色'], ['ホイール / [ ]', '太さ・大きさ'], ['Shift+ドラッグ', '直線'], ['R / Shift+R', '回転'],
-      ['T', '家具の色'], ['Delete / X', '削除'], ['Ctrl+D', '複製'], ['Ctrl+Z / Ctrl+Y', '元に戻す / やり直す'], ['Ctrl+S', '保存'],
-      ['思考ボタン', 'ボタンを消して歩き回る（ドアをクリックで戻る）'], ['P', '撮影モード（クリック／スペースで撮影・録画）'], ['V / C（撮影中）', '写真⇄動画 / カメラの切り替え'], ['VR のボタン', 'VR ヘッドセットで入る（対応端末のみ）'], ['クリック（手）', '扉・引き出し・ふたの開閉、明かりの点灯'],
-      ['Tab', '表示を隠す'], ['H', '操作説明'], ['Esc', 'メニュー'],
+      [['forward', 'left', 'back', 'right'].map(id => labelOf(id, 1)).join(' '), '移動'], [L('run'), '走る（押しているあいだ）'], ['マウス', '視点'], ['クリック', 'ツールを使う'],
+      [`${L('prevTool')} / ${L('nextTool')}`, 'ツール切替'], [`${labelOf('tool_hand', 1)}〜${labelOf('tool_furniture', 1)}`, 'ツールを選ぶ'], [L('think'), '思考モード'],
+      [L('interact'), '照準（カーソル）の先を調べる・使う：ドア・引き出し・明かり・ノート・本棚など'],
+      [L('toggleMode'), '照準モード ⇄ カーソルモード'], ['右ドラッグ', '視点（カーソルモード）'], [L('face'), '見ている面の正面を向く'], [L('zoom'), 'ズーム'],
+      [`${L('nextColor')} / ${L('prevColor')}`, 'ペンの色'], [`ホイール / ${L('smaller')} ${L('bigger')}`, '太さ・大きさ'], ['Shift+ドラッグ', '直線'], [`${L('rotate')} / ${L('rotateBack')}`, '回転'],
+      [L('nextTone'), '家具の色'], [L('delete'), '削除'], ['Esc', '選択の解除（選択していなければメニュー）'],
+      [`${L('copy')} / ${L('paste')}`, 'コピー / 照準（カーソル）の場所に貼り付け'], [L('duplicate'), '複製'],
+      [`${L('undo')} / ${L('redo')}`, '元に戻す / やり直す'], [L('save'), '保存'], [L('backup'), 'バックアップを作成'],
+      [L('photo'), '撮影モード（クリック／スペースで撮影・録画）'], [`${L('photoMedia')} / ${L('photoCamera')}（撮影中）`, '写真⇄動画 / カメラの切り替え'],
+      [L('music'), '音楽の再生・停止（近くのグラモフォン）'], [L('fullscreen'), '全画面表示'],
+      ['クリック（手）', '扉・引き出し・ふたの開閉、明かりの点灯'], ['VR のボタン', 'VR ヘッドセットで入る（対応端末のみ）'],
+      [L('hud'), '表示を隠す'], [L('help'), '操作説明'], [L('keys'), 'キーの割り当て（変更できます）'],
     ];
     const touch = [
       ['画面の左側', 'タッチした場所にスティック → 移動'], ['画面の右側', 'スワイプで視点'], ['タップ', 'ツールを使う'],
@@ -786,7 +973,8 @@ export class UI {
     this.openModal((box, close) => {
       box.innerHTML = `<h3>操作説明</h3><div class="seg help-tabs"></div><div class="help-grid"></div>
         <p style="margin-top:16px">描いたものは自動で保存されます。ドアからはバックアップファイルを作成でき、タイトルの「宮殿を読み込む」から戻ってこられます。</p>
-        <div class="row"><button class="btn primary" data-a="close">閉じる</button></div>`;
+        <div class="row"><button class="btn" data-a="keys">キーの割り当てを変える</button><button class="btn primary" data-a="close">閉じる</button></div>`;
+      box.querySelector('[data-a=keys]').onclick = () => { sfx.click(); close(); this.openKeyBindings(); };
       const seg = box.querySelector('.help-tabs'), grid = box.querySelector('.help-grid');
       const render = () => {
         seg.innerHTML = '';

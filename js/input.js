@@ -1,4 +1,5 @@
 // 入力（PC：WASD＋マウス、スマホ：スティック＋スワイプ）
+import { actionFor, held } from './keys.js';
 import { settings, isTouchDevice } from './settings.js';
 import { TOOL_ORDER } from './tools.js';
 import { sfx, unlockAudio } from './audio.js';
@@ -344,51 +345,85 @@ export class Input {
       if (e.code === 'Escape') this.app.ui.closeTopModal();
       return;
     }
-    const t = this.app.tools, ctrl = e.ctrlKey || e.metaKey;
-    if (ctrl && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? this.app.redo() : this.app.undo(); return; }
-    if (ctrl && e.code === 'KeyY') { e.preventDefault(); this.app.redo(); return; }
-    if (ctrl && e.code === 'KeyS') { e.preventDefault(); this.app.save(true); return; }
-    if (ctrl && e.code === 'KeyD') { e.preventDefault(); t.duplicateSelected(); return; }
-    if (ctrl) return;
-    this.keys.add(e.code);
+    const t = this.app.tools;
+    // 押しているあいだ効くキー（移動など）は、修飾キーなしの code で覚えておく
+    if (!(e.ctrlKey || e.metaKey)) this.keys.add(e.code);
+    const esc = e.code === 'Escape';
     if (this.app.photo.active) {
-      if (e.code === 'KeyP' || (e.code === 'Escape' && this.mode === 'cursor')) this.app.photo.exit();
-      else if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); this.app.photo.shutter(); }
-      else if (e.code === 'KeyV') this.app.photo.toggleMedia();
-      else if (e.code === 'KeyC') this.app.photo.cycleCamera();
-      else if (e.code === 'KeyF') this.toggleMode();
-      else if (e.code === 'KeyH') this.app.ui.toggleHelp();
+      if (esc && this.mode === 'cursor') { this.app.photo.exit(); return; }
+      const id = actionFor(e, 'photo') || actionFor(e, 'game');
+      if (!id) return;
+      const PHOTO = { shutter: () => this.app.photo.shutter(), photoMedia: () => this.app.photo.toggleMedia(), photoCamera: () => this.app.photo.cycleCamera(), photoExit: () => this.app.photo.exit() };
+      if (PHOTO[id]) { e.preventDefault(); PHOTO[id](); }
+      else if (['toggleMode', 'help', 'keys', 'fullscreen', 'hud'].includes(id)) { e.preventDefault(); this.run(id, e); }
       return;
     }
     if (this.app.thinking) { // 思考モード：移動のキーとメニューだけ
-      if (e.code === 'Escape' && this.mode === 'cursor') this.app.openPauseMenu();
-      if (e.code === 'KeyF') this.toggleMode();
+      if (esc && this.mode === 'cursor') this.app.openPauseMenu();
+      const id = actionFor(e, 'game');
+      if (id === 'toggleMode' || id === 'fullscreen') this.run(id, e);
       return;
     }
-    if (e.code === 'KeyP') { this.app.photo.enter(); return; }
-    switch (e.code) {
-      case 'KeyQ': t.cycle(-1); break;
-      case 'KeyE': t.cycle(1); break;
-      case 'Digit1': case 'Digit2': case 'Digit3': case 'Digit4': case 'Digit5': case 'Digit6':
-        t.select(TOOL_ORDER[Number(e.code.slice(5)) - 1]); break;
-      case 'KeyR':
-        if (t.current === 'furniture') t.tools.furniture.rotate(e.shiftKey ? -1 : 1);
-        else if (t.selected) t.rotateSelected(e.shiftKey ? -1 : 1);
-        break;
-      case 'KeyC': this.app.ui.cycleColor(e.shiftKey ? -1 : 1); break;
-      case 'KeyF': this.toggleMode(); break;
-      case 'KeyG': this.app.faceSurface(); break;
-      case 'KeyZ': this.app.toggleZoom(); break;
-      case 'KeyT': t.cycleTone(); break;
-      case 'KeyH': this.app.ui.toggleHelp(); break;
-      case 'BracketLeft': this.sizeKey(-1); break;
-      case 'BracketRight': this.sizeKey(1); break;
-      case 'Delete': case 'Backspace': case 'KeyX': if (t.selected) t.deleteSelected(); break;
-      case 'Escape':
-        if (this.mode === 'cursor') this.app.openPauseMenu();
-        break;
-      case 'Tab': e.preventDefault(); this.app.ui.toggleHud(); break;
+    if (esc) {
+      // 選択中なら、まず選択を解除。もう一度押すとメニュー
+      if (t.selected) { t.setSelected(null); return; }
+      if (this.mode === 'cursor') this.app.openPauseMenu();
+      return;
     }
+    const id = actionFor(e, 'game');
+    if (!id) return;
+    e.preventDefault();
+    this.run(id, e);
+  }
+
+  // 割り当てた操作を実行する
+  run(id, e = null) {
+    const app = this.app, t = app.tools;
+    const ndc = () => (this.touch || this.mode === 'lock') ? CENTER : (this.mouse || CENTER);
+    const A = {
+      tool_hand: () => t.select('hand'), tool_pen: () => t.select('pen'), tool_eraser: () => t.select('eraser'),
+      tool_text: () => t.select('text'), tool_image: () => t.select('image'), tool_furniture: () => t.select('furniture'),
+      think: () => app.enterThink(),
+      prevTool: () => t.cycle(-1), nextTool: () => t.cycle(1),
+      interact: () => {
+        // 座っていれば立ち上がる。椅子などを指していれば座る。ほかは手でタップしたのと同じ
+        if (app.player.seat) { app.player.standUp(app.world.colliders()); return; }
+        const n = ndc(), hit = app.pickAt(n), obj = t.tools.hand.resolve(hit);
+        if (obj && app.seatOf(obj) && !t.tools.hand.partAt(hit, obj)) app.sitOn(obj);
+        else t.tools.hand.tap(n);
+      },
+      undo: () => app.undo(), redo: () => app.redo(),
+      copy: () => t.copySelected(), paste: () => t.paste(ndc()),
+      duplicate: () => t.duplicateSelected(),
+      delete: () => { if (t.selected) t.deleteSelected(); },
+      deselect: () => t.setSelected(null),
+      rotate: () => { if (t.current === 'furniture') t.tools.furniture.rotate(1); else if (t.selected) t.rotateSelected(1); },
+      rotateBack: () => { if (t.current === 'furniture') t.tools.furniture.rotate(-1); else if (t.selected) t.rotateSelected(-1); },
+      bigger: () => this.sizeKey(1), smaller: () => this.sizeKey(-1),
+      nextColor: () => app.ui.cycleColor(1), prevColor: () => app.ui.cycleColor(-1),
+      nextTone: () => t.cycleTone(),
+      toggleMode: () => this.toggleMode(), face: () => app.faceSurface(), zoom: () => app.toggleZoom(),
+      hud: () => app.ui.toggleHud(), help: () => app.ui.toggleHelp(), keys: () => app.ui.openKeyBindings(),
+      photo: () => app.photo.enter(), music: () => app.toggleMusic(),
+      fullscreen: () => app.ui.toggleFullscreen(),
+      save: () => app.save(true), backup: () => app.createBackup(),
+      place: () => {
+        if (t.current === 'furniture' && t.state.furnitureType) { t.tools.furniture.hover(CENTER); t.tools.furniture.place(); }
+        else if (t.current === 'image' && t.tools.image.pending) { t.tools.image.hover(CENTER); t.tools.image.place(); }
+        else app.ui.toast('家具ツールで家具を選ぶと、照準の位置に置けます', 1800);
+      },
+      scaleUp: () => t.scaleSelected(1.12), scaleDown: () => t.scaleSelected(1 / 1.12),
+      openClose: () => { const o = t.selected, w = app.world; if (o && w.isOpenable(o)) { const op = w.anyOpen(o); w.setAllOpen(o, !op); (op ? sfx.closeDrawer : sfx.openDrawer).call(sfx); app.markDirty(); app.ui.onSelectionChange(o); } },
+      light: () => { const o = t.selected, w = app.world; if (o && w.hasLight(o)) { w.setLight(o, o.state.light === false); (o.state.light ? sfx.lightOn : sfx.lightOff).call(sfx); app.markDirty(); app.ui.onSelectionChange(o); } },
+      tiltForward: () => t.tiltSelected('x', 1), tiltBack: () => t.tiltSelected('x', -1),
+      tiltLeft: () => t.tiltSelected('y', -1), tiltRight: () => t.tiltSelected('y', 1),
+      liftUp: () => t.liftSelected(1), liftDown: () => t.liftSelected(-1), resetPose: () => t.resetPoseSelected(),
+      selectContents: () => { if (t.selected) t.selectContents(); },
+      group: () => t.groupSelected(), ungroup: () => t.ungroupSelected(),
+      clearDrawing: () => { if (t.selected) t.clearSelectedDrawing(); },
+      sit: () => { if (app.player.seat) app.player.standUp(app.world.colliders()); else if (t.selected && app.seatOf(t.selected)) app.sitOn(t.selected); else { const o = t.tools.hand.resolve(app.pickAt(ndc())); if (o && app.seatOf(o)) app.sitOn(o); } },
+    };
+    if (A[id]) A[id]();
   }
 
   sizeKey(dir) {
@@ -404,10 +439,13 @@ export class Input {
     if (!this.enabled) return;
     const k = this.keys;
     let x = 0, y = 0;
-    if (k.has('KeyW') || k.has('ArrowUp')) y += 1;
-    if (k.has('KeyS') || k.has('ArrowDown')) y -= 1;
-    if (k.has('KeyD') || k.has('ArrowRight')) x += 1;
-    if (k.has('KeyA') || k.has('ArrowLeft')) x -= 1;
+    if (held('forward', k)) y += 1;
+    if (held('back', k)) y -= 1;
+    if (held('right', k)) x += 1;
+    if (held('left', k)) x -= 1;
+    const pl = this.app.player;
+    pl.run = held('run', k) && !this.stick.active;
+    pl.spin = (held('turnLeft', k) ? 1 : 0) - (held('turnRight', k) ? 1 : 0);
     if (this.stick.active) { x = this.stick.x; y = -this.stick.y; }
     this.app.player.move.x = x;
     this.app.player.move.y = y;

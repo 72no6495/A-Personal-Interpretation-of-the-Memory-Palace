@@ -1,6 +1,7 @@
 // ツール（手・ペン・消しゴム・文字・画像・家具）
 import * as THREE from './lib/three.module.min.js';
-import { buildModel, CATALOG_BY_ID, mountRotationX, footprintHalf, tonesFor } from './furniture.js';
+import { buildAirMesh } from './world.js';
+import { buildModel, CATALOG_BY_ID, mountRotationX, footprintHalf, tonesFor, PRIM_DIMS, primDims } from './furniture.js';
 import { isNoteType } from './notes.js';
 import { disableRaycast } from './world.js';
 import { sfx } from './audio.js';
@@ -23,6 +24,7 @@ export const SHAPES = [
   { id: 'arrow', name: '矢印' },
   { id: 'rect', name: '四角' },
   { id: 'ellipse', name: '円' },
+  { id: 'air', name: '浮遊' }, // 空中に描く（壁や家具には描かない）
 ];
 
 export const FONTS = [
@@ -66,7 +68,30 @@ class StrokeTool {
   activate() { this.app.scene.add(this.cursor); }
   deactivate() { this.cancel(); this.cursor.visible = false; this.cursor.parent && this.cursor.parent.remove(this.cursor); }
 
+  get air() { return !this.eraser && this.tools.state.shape === 'air'; }
+
+  // 浮遊モード：視線（VR ではコントローラー）の先の、決まった距離の点
+  airPoint(ndc) {
+    let o, d;
+    if (ndc.ray) { o = ndc.ray.origin; d = ndc.ray.direction; }
+    else { const rc = this.app.raycaster; this.app.setRay(ndc); o = rc.ray.origin; d = rc.ray.direction; }
+    const dist = this.app.xr && this.app.xr.active ? 0.06 : this.tools.state.airDist;
+    return o.clone().addScaledVector(d, dist);
+  }
+
   hover(ndc) {
+    if (this.air) {
+      const p = this.airPoint(ndc);
+      this.cursor.position.copy(p);
+      const cam = new THREE.Vector3(); this.app.camera.getWorldPosition(cam);
+      this.cursor.lookAt(cam);
+      this.cursor.scale.setScalar(Math.max(this.sizeM, 0.004));
+      this.cursorDot.material.color.set(new THREE.Color(this.tools.state.color));
+      this.cursorDot.material.opacity = 0.7;
+      this.cursorRing.material.color.set(this.tools.state.color === '#ffffff' ? 0x555555 : 0xffffff);
+      this.cursor.visible = true;
+      return;
+    }
     const t = this.app.pickAt(ndc);
     if (!t || t.target.type !== 'surface') { this.cursor.visible = false; return; }
     const n = t.hit.face.normal.clone().transformDirection(t.hit.object.matrixWorld);
@@ -82,6 +107,7 @@ class StrokeTool {
   }
 
   down(ndc, e = {}) {
+    if (this.air) { this.beginAir(ndc); return; }
     const t = this.app.pickAt(ndc);
     if (!t) return;
     if (t.target.type === 'door') { this.app.openDoorMenu(); return; }
@@ -100,6 +126,7 @@ class StrokeTool {
   }
 
   move(ndc, e = {}) {
+    if (this.airStroke) { this.moveAir(ndc); return; }
     const st = this.stroke;
     if (!st) return;
     if (e.shiftKey !== undefined) this.shift = !!e.shiftKey;
@@ -133,6 +160,7 @@ class StrokeTool {
   }
 
   up() {
+    if (this.airStroke) { this.commitAir(); return; }
     const st = this.stroke;
     if (!st) return;
     if (this.shape() === 'free' && st.last && !st.lifted) {
@@ -145,9 +173,48 @@ class StrokeTool {
   }
 
   cancel() {
+    if (this.airStroke) { this.commitAir(); return; }
     if (!this.stroke) return;
     this.commit();
     sfx.scratchStop();
+  }
+
+  // ---- 浮遊モードの線 ----
+  beginAir(ndc) {
+    const p = this.airPoint(ndc), st = this.tools.state;
+    this.airStroke = { pts: [p.clone()], sm: p.clone(), color: st.color, size: this.sizeM, alpha: st.opacity, preview: null };
+    this.updateAirPreview();
+    sfx.scratchStart(false);
+  }
+  moveAir(ndc) {
+    const a = this.airStroke, p = this.airPoint(ndc);
+    const k = 1 - Math.min(0.92, this.tools.state.smoothing);
+    a.sm.lerp(p, k);
+    const last = a.pts[a.pts.length - 1];
+    const d = last.distanceTo(a.sm);
+    if (d > Math.max(0.003, a.size * 0.4)) { a.pts.push(a.sm.clone()); this.updateAirPreview(); sfx.scratchSpeed(d * 600); }
+  }
+  updateAirPreview() {
+    const a = this.airStroke;
+    if (a.preview) { a.preview.parent && a.preview.parent.remove(a.preview); a.preview.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
+    a.preview = buildAirMesh({ id: 'preview', color: a.color, size: a.size, alpha: a.alpha, points: a.pts.flatMap(v => [v.x, v.y, v.z]) });
+    if (a.preview && this.app.world) this.app.world.airGroup.add(a.preview);
+  }
+  commitAir() {
+    const a = this.airStroke;
+    this.airStroke = null;
+    sfx.scratchStop();
+    if (!a) return;
+    if (a.preview) { a.preview.parent && a.preview.parent.remove(a.preview); a.preview.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
+    const w = this.app.world;
+    if (!w) return;
+    const data = { id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), color: a.color, size: a.size, alpha: a.alpha, points: a.pts.flatMap(v => [v.x, v.y, v.z]) };
+    w.addAirStroke(data);
+    w.stats.strokes++;
+    const refresh = () => { if (this.tools.current === 'pen') this.app.ui.updateToolPanel(); };
+    this.app.history.push({ undo: () => { w.removeAirStroke(data.id); refresh(); }, redo: () => { w.addAirStroke(data); refresh(); } });
+    this.app.markDirty();
+    if (w.airStrokes.size === 1) refresh();
   }
 
   shape() {
@@ -677,13 +744,16 @@ class HandTool {
     this.app.ui.onSelectionChange(obj);
   }
 
-  tap(ndc) {
+  tap(ndc, e = {}) {
     const t = this.app.pickAt(ndc);
     if (t && t.target.type === 'door') { this.app.openDoorMenu(); return; }
     const obj = this.resolve(t);
+    // 複数選択：Shift＋クリック、またはスマホの「複数選択」中のタップ
+    if (obj && (e.shiftKey || this.tools.multiMode)) { this.tools.toggleMulti(obj); return; }
     const part = this.partAt(t, obj);
     const was = obj && obj === this.tools.selected;
-    if (obj !== this.tools.selected) { this.tools.setSelected(obj); if (obj && !part && !this.app.notes.isNoteThing(obj)) sfx.pick(); }
+    if (obj && this.tools.isSelected(obj) && obj !== this.tools.selected) this.tools.makePrimary(obj);
+    else if (obj !== this.tools.selected) { this.tools.setSelected(obj); if (obj && !part && !this.app.notes.isNoteThing(obj)) sfx.pick(); }
     // ノートは開いて読む、本棚は中のノートを選ぶ
     if (this.app.notes.handleTap(obj, part)) return;
     if (part && part !== 'light') this.togglePart(obj, part);
@@ -691,18 +761,26 @@ class HandTool {
     else if (part) this.togglePart(obj, part);
   }
 
-  down(ndc) {
+  down(ndc, e = {}) {
     const t = this.app.pickAt(ndc);
     if (t && t.target.type === 'door') { this.app.openDoorMenu(); return; }
     const obj = this.resolve(t);
+    if (obj && (e.shiftKey || this.tools.multiMode)) { this.tools.toggleMulti(obj); return; }
     const was = !!obj && obj === this.tools.selected;
-    if (obj !== this.tools.selected) { this.tools.setSelected(obj); if (obj) sfx.pick(); }
+    if (obj && this.tools.isSelected(obj) && obj !== this.tools.selected) this.tools.makePrimary(obj);
+    else if (obj !== this.tools.selected) { this.tools.setSelected(obj); if (obj) sfx.pick(); }
     if (!obj) return;
     const lp = obj.host.worldToLocal(t.hit.point);
+    // 一緒に動かす物（選んでいるほかの物。ほかの選んだ物の上に載っている物は、載っている物ごと動く）
+    const others = this.tools.moveSet().filter(o => o !== obj).map(o => ({
+      obj: o, start: o.root.getWorldPosition(new THREE.Vector3()),
+      before: { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale },
+    }));
     this.drag = {
       obj, moved: false, startPoint: t.hit.point.clone(), part: this.partAt(t, obj), was,
       before: { host: obj.host, x: obj.x, y: obj.y, rot: obj.rot, scale: obj.scale },
       offset: { x: lp.x - obj.x, y: lp.y - obj.y }, offsetHost: obj.host,
+      start: obj.root.getWorldPosition(new THREE.Vector3()), others,
     };
   }
 
@@ -720,6 +798,14 @@ class HandTool {
     const off = host === d.offsetHost ? d.offset : { x: 0, y: 0 };
     if (host !== d.offsetHost) d.offset = { x: 0, y: 0 }, d.offsetHost = host;
     this.app.world.attach(d.obj, host, lp.x - off.x, lp.y - off.y, d.obj.rot, d.obj.scale);
+    // 選んでいるほかの物も、同じだけ動かす（それぞれの面の上で）
+    if (d.others.length) {
+      const delta = d.obj.root.getWorldPosition(new THREE.Vector3()).sub(d.start);
+      for (const o of d.others) {
+        const p = o.start.clone().add(delta), q = o.obj.host.worldToLocal(p);
+        this.app.world.attach(o.obj, o.obj.host, q.x, q.y, o.obj.rot, o.obj.scale);
+      }
+    }
   }
 
   up() {
@@ -735,7 +821,12 @@ class HandTool {
       return;
     }
     const o = d.obj;
-    this.tools.pushTransform(o, d.before, { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale });
+    if (d.others.length) {
+      const all = [{ obj: o, before: d.before }, ...d.others].map(m => ({ obj: m.obj, before: m.before, after: { host: m.obj.host, x: m.obj.x, y: m.obj.y, rot: m.obj.rot, scale: m.obj.scale } }));
+      const w = this.app.world, put = (m, v) => w.attach(m.obj, v.host, v.x, v.y, v.rot, v.scale);
+      this.app.history.push({ undo: () => all.forEach(m => put(m, m.before)), redo: () => all.forEach(m => put(m, m.after)) });
+      this.app.markDirty();
+    } else this.tools.pushTransform(o, d.before, { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale });
     sfx.place();
   }
 }
@@ -751,6 +842,7 @@ export class Tools {
       opacity: 1,
       smoothing: settings.smoothing,
       shape: 'free',
+      airDist: 1.0,    // 浮遊モード：目からの距離（m）
       textSize: 10,    // cm
       textHQ: true,    // 文字を高画質オブジェクトとして貼る
       font: 'gothic',
@@ -778,9 +870,14 @@ export class Tools {
     this.hovHelper.material.depthTest = false; this.hovHelper.material.transparent = true; this.hovHelper.material.opacity = 0.6; this.hovHelper.renderOrder = 19;
     disableRaycast(this.selHelper); disableRaycast(this.hovHelper);
     this.selHelper.visible = false; this.hovHelper.visible = false;
+    this.multi = [];        // 一緒に選んでいる物（selected 以外）
+    this.multiHelpers = [];
+    this.multiMode = false; // スマホ：タップで選択に足す・外す
   }
 
   attachScene(scene) {
+    this.scene = scene;
+    for (const h of this.multiHelpers) scene.add(h);
     scene.add(this.selHelper, this.hovHelper);
     this.active.activate();
   }
@@ -791,6 +888,9 @@ export class Tools {
     this.selHelper.parent && this.selHelper.parent.remove(this.selHelper);
     this.hovHelper.parent && this.hovHelper.parent.remove(this.hovHelper);
     this.selected = null; this.hovered = null;
+    this.multi = []; this.multiMode = false;
+    for (const h of this.multiHelpers) h.parent && h.parent.remove(h);
+    this.multiHelpers = [];
     this.selHelper.visible = false; this.hovHelper.visible = false;
     this.tools.image.pending = null;
     this.current = 'hand';
@@ -817,14 +917,103 @@ export class Tools {
     this.select(TOOL_ORDER[(i + dir + TOOL_ORDER.length) % TOOL_ORDER.length]);
   }
 
-  setSelected(obj) {
+  // 選ぶ。グループに入っている物なら、グループ全体を選ぶ
+  setSelected(obj, keepMulti = false) {
     this.selected = obj;
+    if (!obj) { this.multi = []; this.multiMode = false; }
+    else if (!keepMulti) this.multi = this.groupMembers(obj).filter(o => o !== obj);
     if (obj) { this.selHelper.setFromObject(obj.root); this.selHelper.visible = true; }
     else this.selHelper.visible = false;
+    this.refreshMultiHelpers();
     if (this.hovered === obj) this.setHover(null);
     this.app.ui.onSelectionChange(obj);
   }
-  deselectIf(obj) { if (this.selected === obj) this.setSelected(null); }
+  deselectIf(obj) {
+    if (this.selected === obj) {
+      const rest = this.multi.filter(o => o !== obj);
+      this.multi = rest.slice(1);
+      this.setSelected(rest[0] || null, true);
+    } else if (this.multi.includes(obj)) { this.multi = this.multi.filter(o => o !== obj); this.refreshMultiHelpers(); this.app.ui.onSelectionChange(this.selected); }
+  }
+  get selection() { return this.selected ? [this.selected, ...this.multi] : []; }
+  isSelected(o) { return !!o && (o === this.selected || this.multi.includes(o)); }
+  makePrimary(o) {
+    if (!this.isSelected(o) || o === this.selected) return;
+    this.multi = [this.selected, ...this.multi.filter(x => x !== o)];
+    this.setSelected(o, true);
+  }
+  // 選択に足す・外す（グループの物はまとめて）
+  toggleMulti(o) {
+    const members = this.groupMembers(o);
+    if (!this.selected) { this.setSelected(o); sfx.pick(); return; }
+    if (this.isSelected(o)) {
+      const rest = this.selection.filter(x => !members.includes(x));
+      this.multi = rest.slice(1);
+      this.setSelected(rest[0] || null, true);
+      sfx.click();
+    } else {
+      for (const m of members) if (!this.isSelected(m)) this.multi.push(m);
+      this.refreshMultiHelpers();
+      this.app.ui.onSelectionChange(this.selected);
+      sfx.pick();
+    }
+  }
+  // 選んでいる物の上に載っている物も、まとめて選ぶ
+  selectContents() {
+    const w = this.app.world, add = [];
+    for (const o of this.selection) for (const c of w.collectTree(o)) if (!this.isSelected(c) && !add.includes(c)) add.push(c);
+    if (!add.length) { this.app.ui.toast('上に載っている物はありません', 1500); return; }
+    this.multi.push(...add);
+    this.refreshMultiHelpers();
+    this.app.ui.onSelectionChange(this.selected);
+    this.app.ui.toast(`上に載っている ${add.length} 個も選びました`, 1600);
+    sfx.pick();
+  }
+  // グループ
+  groupOf(o) { return o.kind === 'furniture' ? (o.state && o.state.group) || null : o.group || null; }
+  setGroupId(o, id) { if (o.kind === 'furniture') { if (id) o.state.group = id; else delete o.state.group; } else o.group = id || null; }
+  groupMembers(o) {
+    const g = this.groupOf(o), w = this.app.world;
+    if (!g || !w) return [o];
+    return [...w.furniture.values(), ...w.images.values()].filter(x => this.groupOf(x) === g);
+  }
+  groupSelected() {
+    const sel = this.selection;
+    if (sel.length < 2) { this.app.ui.toast('2つ以上選んでからグループにしてください（Shift＋クリック／複数選択）'); return; }
+    const id = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const before = sel.map(o => this.groupOf(o));
+    sel.forEach(o => this.setGroupId(o, id));
+    this.app.history.push({ undo: () => sel.forEach((o, i) => this.setGroupId(o, before[i])), redo: () => sel.forEach(o => this.setGroupId(o, id)) });
+    this.app.markDirty(); sfx.paste();
+    this.app.ui.onSelectionChange(this.selected);
+    this.app.ui.toast(`${sel.length} 個をグループにしました。1つ選ぶとまとめて選ばれます`);
+  }
+  ungroupSelected() {
+    const sel = this.selection.filter(o => this.groupOf(o));
+    if (!sel.length) return;
+    const before = sel.map(o => this.groupOf(o));
+    sel.forEach(o => this.setGroupId(o, null));
+    this.app.history.push({ undo: () => sel.forEach((o, i) => this.setGroupId(o, before[i])), redo: () => sel.forEach(o => this.setGroupId(o, null)) });
+    this.app.markDirty(); sfx.click();
+    this.app.ui.onSelectionChange(this.selected);
+    this.app.ui.toast('グループを解除しました', 1500);
+  }
+  // 動かす・消す・写すとき：ほかの選んだ物の上に載っている物は、載っている物ごと扱うので除く
+  moveSet() {
+    const w = this.app.world, sel = this.selection;
+    return sel.filter(o => !sel.some(p => p !== o && w.collectTree(p).includes(o)));
+  }
+  refreshMultiHelpers() {
+    while (this.multiHelpers.length > this.multi.length) { const h = this.multiHelpers.pop(); h.parent && h.parent.remove(h); }
+    while (this.multiHelpers.length < this.multi.length) {
+      const h = new THREE.BoxHelper(undefined, 0x7fb0ff);
+      h.material.depthTest = false; h.material.transparent = true; h.material.opacity = 0.8; h.renderOrder = 20;
+      disableRaycast(h);
+      if (this.scene) this.scene.add(h);
+      this.multiHelpers.push(h);
+    }
+    this.multi.forEach((o, i) => { this.multiHelpers[i].setFromObject(o.root); this.multiHelpers[i].visible = true; });
+  }
 
   setHover(obj) {
     if (this.hovered === obj) return;
@@ -834,6 +1023,11 @@ export class Tools {
   }
 
   update() {
+    if (this.multi.length) {
+      const alive = this.multi.filter(o => o.root.parent);
+      if (alive.length !== this.multi.length) { this.multi = alive; this.refreshMultiHelpers(); }
+      this.multi.forEach((o, i) => this.multiHelpers[i] && this.multiHelpers[i].setFromObject(o.root));
+    }
     if (this.selected) {
       if (!this.selected.root.parent) { this.setSelected(null); return; }
       this.selHelper.setFromObject(this.selected.root);
@@ -856,6 +1050,7 @@ export class Tools {
   // ---- 選択中の物の操作 ----
   rotateSelected(dir) {
     const o = this.selected; if (!o) return;
+    if (this.multi.length) { this.rotateGroup(dir); return; }
     const before = { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale };
     this.app.world.attach(o, o.host, o.x, o.y, snapAngle(o.rot + dir * ROT_STEP), o.scale);
     this.pushTransform(o, before, { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale });
@@ -876,6 +1071,19 @@ export class Tools {
   deleteSelected() {
     const o = this.selected; if (!o) return;
     const w = this.app.world;
+    if (this.multi.length) {
+      // まとめて削除（ほかの物の上に載っている物は、載っている物ごと消える）
+      const roots = this.moveSet();
+      let bundles = roots.map(r => w.removeObject(r));
+      this.setSelected(null);
+      this.app.history.push({
+        undo: () => bundles.slice().reverse().forEach(b => w.restoreObject(b)),
+        redo: () => { bundles = roots.map(r => w.removeObject(r)); roots.forEach(r => this.deselectIf(r)); },
+      });
+      this.app.markDirty(); sfx.remove();
+      this.app.ui.toast(`${roots.length} 個を削除しました`, 1500);
+      return;
+    }
     let bundle = w.removeObject(o);
     this.setSelected(null);
     this.app.history.push({
@@ -884,6 +1092,71 @@ export class Tools {
     });
     this.app.markDirty();
     sfx.remove();
+  }
+
+  // まとめて回転：選んだ物全体の中心を軸に、上下の軸のまわりで回す
+  //   床や天板など上向きの面に置いた物は向きも回す。壁などの物は位置だけ回る
+  rotateGroup(dir) {
+    const w = this.app.world, set = this.moveSet(), a = dir * ROT_STEP;
+    const pos = set.map(o => o.root.getWorldPosition(new THREE.Vector3()));
+    const c = pos.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(1 / pos.length);
+    const items = set.map((o, i) => {
+      const before = { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale };
+      const d = pos[i].clone().sub(c).applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+      const q = o.host.worldToLocal(c.clone().add(d));
+      const n = new THREE.Vector3(0, 0, 1).transformDirection(o.host.group.matrixWorld);
+      const up = n.y > 0.9;
+      return { o, before, after: { host: o.host, x: q.x, y: q.y, rot: up ? snapAngle(o.rot + a) : o.rot, scale: o.scale } };
+    });
+    const put = v => items.forEach(m => w.attach(m.o, v === 'b' ? m.before.host : m.after.host, v === 'b' ? m.before.x : m.after.x, v === 'b' ? m.before.y : m.after.y, v === 'b' ? m.before.rot : m.after.rot, m.o.scale));
+    put('a');
+    this.app.history.push({ undo: () => put('b'), redo: () => put('a') });
+    this.app.markDirty();
+    sfx.click();
+  }
+
+  // ---- 角度・高さ（空中に固定）・寸法 ----
+  // 状態の一部を変えて置き直す（元に戻せる）
+  setPose(o, patch, rebuild = false) {
+    const w = this.app.world;
+    const keys = Object.keys(patch);
+    const before = Object.fromEntries(keys.map(k => [k, o.state[k] === undefined ? null : JSON.parse(JSON.stringify(o.state[k]))]));
+    const apply = v => {
+      if (!w.furniture.has(o.id)) return;
+      const st = { ...o.state };
+      for (const [k, val] of Object.entries(v)) { if (val === null) delete st[k]; else st[k] = val; }
+      if (rebuild) w.setState(o, st); else o.state = st;
+      w.attach(o, o.host, o.x, o.y, o.rot, o.scale);
+      if (this.selected === o) this.app.ui.onSelectionChange(o);
+    };
+    apply(patch);
+    this.app.history.push({ undo: () => apply(before), redo: () => apply(patch) });
+    this.app.markDirty();
+  }
+  tiltSelected(axis, dir) {
+    const o = this.selected; if (!o || o.kind !== 'furniture') return;
+    const k = axis === 'x' ? 'tiltX' : 'tiltY';
+    let v = snapAngle((o.state[k] || 0) + dir * ROT_STEP);
+    if (v > Math.PI) v -= Math.PI * 2; if (v < -Math.PI) v += Math.PI * 2;
+    this.setPose(o, { [k]: Math.abs(v) < 1e-6 ? 0 : v }); sfx.click();
+  }
+  liftSelected(dir) {
+    const o = this.selected; if (!o || o.kind !== 'furniture') return;
+    const v = Math.max(0, Math.min(3, Math.round(((o.state.lift || 0) + dir * 0.05) * 100) / 100));
+    this.setPose(o, { lift: v }); sfx.click();
+  }
+  resetPoseSelected() {
+    const o = this.selected; if (!o || o.kind !== 'furniture') return;
+    this.setPose(o, { tiltX: 0, tiltY: 0, lift: 0 }); sfx.click();
+  }
+  resizeSelected(dim, dir) {
+    const o = this.selected; if (!o || o.kind !== 'furniture' || !PRIM_DIMS[o.type]) return;
+    const cur = primDims(o.type, o.state), v = cur[dim];
+    const step = v < 0.1 ? 0.01 : v < 0.5 ? 0.05 : 0.1;
+    const nv = Math.max(0.01, Math.min(4, Math.round((v + dir * step) * 1000) / 1000));
+    if (o.type === 'ring' && dim === 'h' && nv > cur.w * 0.45) return;
+    const dims = { ...((o.state && o.state.dims) || {}), [dim]: nv };
+    this.setPose(o, { dims }, true); sfx.click();
   }
 
   cycleTone() {
@@ -904,8 +1177,97 @@ export class Tools {
     sfx.color();
   }
 
+  // コピー：選んでいる物を覚えておく（消しても貼り付けられるよう、中身ごと写しておく）
+  copySelected() {
+    const o = this.selected;
+    if (!o) { this.app.ui.toast('コピーする物を手ツールで選んでください', 1800); return; }
+    if (o.kind === 'image') {
+      this.clipboard = { kind: 'image', isText: o.isText, isSticky: o.isSticky, src: o.src, w: o.w, h: o.h, rot: o.rot, scale: o.scale, draw: o.surface.hasContent ? o.surface.canvas.toDataURL() : null };
+    } else {
+      const draws = {};
+      for (const [n, sf] of Object.entries(o.surfaces)) if (sf.hasContent) draws[n] = sf.canvas.toDataURL();
+      this.clipboard = { kind: 'furniture', type: o.type, tone: o.tone, rot: o.rot, scale: o.scale, state: JSON.parse(JSON.stringify({ ...o.state, track: null })), draws };
+    }
+    sfx.pick();
+    this.app.ui.toast('コピーしました。Ctrl+V で照準（カーソル）の場所に貼り付けます', 2000);
+  }
+
+  // 貼り付け：照準（カーソル）が指している場所に置く
+  async paste(ndc) {
+    const c = this.clipboard;
+    if (!c) { this.app.ui.toast('先にコピー（Ctrl+C）してください', 1600); return; }
+    const w = this.app.world;
+    const probe = c.kind === 'image' ? { kind: 'image', w: c.w, h: c.h } : { kind: 'furniture', def: CATALOG_BY_ID[c.type] };
+    const hits = this.app.pickAll(ndc);
+    const mode = c.kind === 'image' || probe.def.mount === 'small' ? 'first' : 'pass';
+    const isImg = h => h.target.type === 'surface' && h.target.surface.kind === 'image';
+    const k = hits.findIndex(h => !isImg(h));
+    const h = findHost(this.app, hits, probe, mode) || (c.kind === 'image' && k > 0 ? findHost(this.app, hits.slice(k), probe, mode) : null);
+    if (!h) { sfx.error(); this.app.ui.toast('ここには貼り付けられません'); return; }
+    const host = h.target.surface, lp = host.worldToLocal(h.hit.point);
+    let copy;
+    if (c.kind === 'image') {
+      copy = await w.addImage({ isText: c.isText, isSticky: c.isSticky, src: c.src, host, x: lp.x, y: lp.y, rot: c.rot, w: c.w, h: c.h, scale: c.scale, draw: c.draw });
+    } else {
+      copy = w.addFurniture({ type: c.type, tone: c.tone, host, x: lp.x, y: lp.y, rot: c.rot, scale: c.scale, state: c.state });
+      for (const [n, d] of Object.entries(c.draws || {})) if (copy.surfaces[n]) await copy.surfaces[n].loadData(d);
+    }
+    let bundle = null;
+    this.app.history.push({
+      undo: () => { bundle = w.removeObject(copy); this.deselectIf(copy); },
+      redo: () => { if (bundle) w.restoreObject(bundle); },
+    });
+    this.setSelected(copy);
+    this.app.markDirty();
+    sfx.place();
+  }
+
+  // まとめて複製：選んだ物と、その上に載っている物ごと写す（グループは新しいグループになる）
+  async duplicateMany() {
+    const w = this.app.world, roots = this.moveSet();
+    const surfMap = new Map(), groupMap = new Map(), copies = [];
+    const newGroup = g => { if (!g) return null; if (!groupMap.has(g)) groupMap.set(g, 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)); return groupMap.get(g); };
+    const copyOne = async (o, isRoot) => {
+      const host = surfMap.get(o.host.key) || o.host;
+      const dx = isRoot ? Math.min(0.6, o.host.width * 0.12) : 0, dy = isRoot ? -Math.min(0.6, o.host.height * 0.12) : 0;
+      let c;
+      if (o.kind === 'image') {
+        c = await w.addImage({ isText: o.isText, isSticky: o.isSticky, src: o.src, host, x: o.x + dx, y: o.y + dy, rot: o.rot, w: o.w, h: o.h, scale: o.scale, draw: o.surface.hasContent ? o.surface.canvas.toDataURL() : null });
+        if (o.group) c.group = newGroup(o.group);
+        surfMap.set(o.surface.key, c.surface);
+      } else {
+        const state = JSON.parse(JSON.stringify({ ...o.state, track: null }));
+        if (state.group) state.group = newGroup(state.group);
+        c = w.addFurniture({ type: o.type, tone: o.tone, host, x: o.x + dx, y: o.y + dy, rot: o.rot, scale: o.scale, state });
+        for (const [n, sf] of Object.entries(o.surfaces)) {
+          if (!c.surfaces[n]) continue;
+          surfMap.set(sf.key, c.surfaces[n]);
+          if (sf.hasContent) { c.surfaces[n].ctx.drawImage(sf.canvas, 0, 0); c.surfaces[n].markDrawn(); }
+        }
+      }
+      return c;
+    };
+    const all = [];
+    for (const r of roots) {
+      const tree = w.collectTree(r); // 親が先に並ぶ
+      for (let i = 0; i < tree.length; i++) { const c = await copyOne(tree[i], i === 0); all.push(c); if (i === 0) copies.push(c); }
+    }
+    let bundles = null;
+    this.app.history.push({
+      undo: () => { bundles = copies.map(c => w.removeObject(c)); copies.forEach(c => this.deselectIf(c)); },
+      redo: () => { if (bundles) bundles.forEach(b => w.restoreObject(b)); },
+    });
+    // 写した物（上に載っている物も含めて）を選んだ状態にする
+    const sel = all.filter(c => this.selection.length > 0);
+    this.multi = sel.slice(1);
+    this.setSelected(sel[0], true);
+    this.app.markDirty(); sfx.place();
+    this.app.ui.toast(`${all.length} 個をまとめて複製しました`, 1600);
+  }
+
   async duplicateSelected() {
     const o = this.selected; if (!o) return;
+    if (this.multi.length) return this.duplicateMany();
     const w = this.app.world;
     const dx = Math.min(0.3, o.host.width * 0.1), dy = -Math.min(0.3, o.host.height * 0.1);
     let copy;

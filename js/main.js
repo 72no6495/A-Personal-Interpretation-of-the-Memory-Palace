@@ -93,6 +93,7 @@ class App {
       if (this.xr.active) this.xr.update(dt);
       else this.input.update(dt);
       this.player.update(dt, this.world.colliders());
+      this.checkOutOfBounds();
       this.world.update(dt, this.time);
       this.tools.update();
       this.photo.updateCamera(dt, this.time);
@@ -395,6 +396,79 @@ class App {
     this.ui.refreshLockHint();
   }
 
+  // ---------- 宮殿の外に出てしまったとき ----------
+  //   壁をすり抜けて落ちたり、天井より上に出たりしたら、最初の場所へ戻す
+  checkOutOfBounds() {
+    const MARGIN = 1.5;
+    const p = new THREE.Vector3(); this.camera.getWorldPosition(p);
+    const out = Math.abs(p.x) > ROOM.W / 2 + MARGIN || Math.abs(p.z) > ROOM.D / 2 + MARGIN || p.y < -MARGIN || p.y > ROOM.H + MARGIN
+      || !Number.isFinite(p.x + p.y + p.z);
+    if (!out) return;
+    const home = { x: 0, z: 2.6, yaw: 0, pitch: 0 };
+    if (this.xr.active && this.xr.rig) {
+      // VR：台座ごと動かして、頭が最初の場所に来るようにする
+      const rig = this.xr.rig, off = p.clone().sub(rig.position);
+      rig.position.set(home.x - off.x, settings.vrHeight || 0, home.z - off.z);
+      this.player.pos.x = home.x; this.player.pos.z = home.z;
+    } else {
+      this.player.seat = null;
+      this.player.set(home);
+      this.player.vel.set(0, 0, 0);
+    }
+    sfx.arrive();
+    this.ui.toast('宮殿の外に出てしまったので、最初の場所に戻しました', 3000);
+  }
+
+  // ---------- 座る ----------
+  // 座れる家具なら座面の面を返す（椅子・スツール・ソファ・ベッド）
+  seatOf(f) {
+    if (!f || f.kind !== 'furniture') return null;
+    return f.surfaces.seat || f.surfaces.mattress || null;
+  }
+  sitOn(f) {
+    const seat = this.seatOf(f);
+    if (!seat || this.xr.active) return;
+    if (this.player.seat) { this.player.standUp(this.world.colliders()); return; }
+    seat.group.updateMatrixWorld(true);
+    const c = seat.group.localToWorld(new THREE.Vector3(0, 0, 0));
+    // 座面の「手前」（家具の正面）を向く
+    const fwd = seat.group.localToWorld(new THREE.Vector3(0, -1, 0)).sub(c); fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, 1);
+    fwd.normalize();
+    // ソファ・ベッドは座面の手前寄りに座る
+    const big = f.type === 'sofa' || f.type === 'bed';
+    const sx = c.x + fwd.x * (big ? seat.height * 0.15 : 0.02), sz = c.z + fwd.z * (big ? seat.height * 0.15 : 0.02);
+    this.player.sitAt({ x: sx, z: sz, eye: c.y + 0.72, yaw: Math.atan2(-fwd.x, -fwd.z), furn: f });
+    this.tools.setSelected(null);
+    sfx.place();
+    this.ui.toast(isTouchDevice ? '座りました。移動スティックで立ち上がります' : '座りました。移動キーか Space で立ち上がります', 2400);
+  }
+
+  // 浮遊モードの線を消す（最後の1本／すべて）。元に戻せる
+  async removeAirStrokes(all) {
+    const w = this.world;
+    if (!w || !w.airStrokes.size) return;
+    if (all && !(await this.ui.confirm('浮遊線をすべて消す', `空中に描いた線（${w.airStrokes.size}本）をすべて消します。「元に戻す」で戻せます。`, '消す', true))) return;
+    const ids = all ? [...w.airStrokes.keys()] : [[...w.airStrokes.keys()].pop()];
+    const datas = ids.map(id => w.removeAirStroke(id)).filter(Boolean);
+    this.history.push({ undo: () => datas.forEach(d => w.addAirStroke(d)), redo: () => datas.forEach(d => w.removeAirStroke(d.id)) });
+    this.markDirty(); sfx.remove(); this.ui.updateToolPanel();
+  }
+
+  // 音楽の再生・停止（キー）：鳴っていれば止め、止まっていれば近いグラモフォンで流す
+  toggleMusic() {
+    if (!this.world) return;
+    if (this.music.furn && this.music.player) { this.music.stop(); this.markDirty(); this.ui.toast('音楽を止めました', 1200); return; }
+    const p = this.player.pos, v = new THREE.Vector3();
+    const list = [...this.world.furniture.values()].filter(f => f.type === 'gramophone');
+    if (!list.length) { this.ui.toast('グラモフォンがありません（家具の「小物」にあります）'); return; }
+    list.sort((a, b) => a.root.getWorldPosition(v).distanceTo(new THREE.Vector3(p.x, 1, p.z)) - b.root.getWorldPosition(v).distanceTo(new THREE.Vector3(p.x, 1, p.z)));
+    this.music.toggle(list[0]);
+    const tr = TRACKS.find(t => t.id === list[0].state.track);
+    if (tr) this.ui.toast('♪ ' + tr.name, 1400);
+    this.ui.onSelectionChange && this.tools.selected === list[0] && this.ui.onSelectionChange(list[0]);
+  }
+
   // グラモフォンを置いたとき：曲を選ぶ
   chooseTrack(furn) {
     if (this.xr.active) { this.xr.openTrackPanel(furn); return; }
@@ -527,25 +601,27 @@ class App {
   }
 
   // ---------- 家具のサムネイル ----------
-  renderThumb(type) {
+  // 家具の小さな画像（カタログ・見た目の調整のプレビュー）
+  renderThumb(type, opts = {}) {
     const def = CATALOG_BY_ID[type];
+    const SIZE = opts.size || 140;
     if (!this._thumb) {
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0xffffff);
       scene.add(new THREE.HemisphereLight(0xffffff, 0xdedede, 2.4));
       const d = new THREE.DirectionalLight(0xffffff, 1.2); d.position.set(2, 3, 4); scene.add(d);
       const cam = new THREE.PerspectiveCamera(28, 1, 0.01, 50);
-      const out = document.createElement('canvas'); out.width = out.height = 140;
-      this._thumb = { scene, cam, out };
+      this._thumb = { scene, cam };
     }
-    const { scene, cam, out } = this._thumb;
-    const built = buildModel(type, def.tone);
+    const { scene, cam } = this._thumb;
+    const out = document.createElement('canvas'); out.width = out.height = SIZE;
+    const built = buildModel(type, opts.tone || def.tone, opts.props || {});
     const g = built.group;
     scene.add(g);
     const box = new THREE.Box3().setFromObject(g);
     const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-    const r = Math.max(size.x, size.y, size.z) * 0.62 + 0.01;
-    const dir = def.mount === 'wall' ? new THREE.Vector3(0.45, 0.15, 1) : def.mount === 'ceiling' ? new THREE.Vector3(0.9, -0.35, 1.3) : new THREE.Vector3(1, 0.75, 1.5);
+    const r = Math.max(size.x, size.y, size.z) * (opts.fit || 0.62) + 0.01;
+    const dir = opts.dir ? opts.dir.clone() : def.mount === 'wall' ? new THREE.Vector3(0.45, 0.15, 1) : def.mount === 'ceiling' ? new THREE.Vector3(0.9, -0.35, 1.3) : new THREE.Vector3(1, 0.75, 1.5);
     dir.normalize();
     const dist = r / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     cam.position.copy(center).addScaledVector(dir, dist);
@@ -554,15 +630,15 @@ class App {
 
     const R = this.renderer;
     const pr = R.getPixelRatio();
-    const S = Math.round(140 / pr);
+    const S = Math.round(SIZE / pr);
     R.setScissorTest(true);
     R.setViewport(0, 0, S, S);
     R.setScissor(0, 0, S, S);
     R.render(scene, cam);
     const ctx = out.getContext('2d');
-    ctx.clearRect(0, 0, 140, 140);
+    ctx.clearRect(0, 0, SIZE, SIZE);
     const px = Math.round(S * pr);
-    ctx.drawImage(R.domElement, 0, R.domElement.height - px, px, px, 0, 0, 140, 140);
+    ctx.drawImage(R.domElement, 0, R.domElement.height - px, px, px, 0, 0, SIZE, SIZE);
     R.setScissorTest(false);
     const size2 = R.getSize(new THREE.Vector2());
     R.setViewport(0, 0, size2.x, size2.y);
