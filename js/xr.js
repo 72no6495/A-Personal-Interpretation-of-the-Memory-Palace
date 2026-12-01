@@ -704,8 +704,8 @@ export class XRMode {
     // 名前（パレットのキーボードで入力、10文字まで）
     B(700, 76, 288, 50, look.name ? '名前を変える' : '名前をつける', () => this.openText(n => { ed.set('name', Array.from(n.trim()).slice(0, 10).join('')); this.mode = 'bird'; },
       { initial: look.name || '', oneLine: true, max: 10, title: '水飲み鳥の名前', okLabel: '決定', onCancel: () => { this.mode = 'bird'; } }), { small: true });
-    const rows = BIRD_ROWS.filter(([k]) => !(k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')));
-    const y0 = 136, rh = 51;
+    const rows = BIRD_ROWS.filter(([k]) => !(k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')) && !(k === 'namePos' && !look.name));
+    const y0 = 136, rh = rows.length > 9 ? 47 : 51;
     const all = [...rows, ['tone', '台', 'tone']];
     all.forEach(([k, label, type], i) => {
       const y = y0 + i * rh;
@@ -1078,6 +1078,8 @@ export class XRMode {
       ['画質', [
         ['VR の画質', choice('vrQuality', Object.entries(VR_QUALITY).map(([k, q]) => [k, q.name]))],
         ['描画の解像度', choice('quality', [['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '最高']])],
+        ['アニメーション', choice('animation', [['full', 'すべて'], ['reduced', '間引く'], ['off', '止める']])],
+        ['遠くの小物', choice('cullFar', [[false, '描く'], [true, '描かない']])],
       ]],
       ['音', [
         ['効果音の音量', () => step('volume', 0, 1, 0.05, pct)],

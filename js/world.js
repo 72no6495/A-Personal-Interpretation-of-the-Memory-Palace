@@ -3,6 +3,10 @@ import * as THREE from './lib/three.module.min.js';
 import { Surface, setAnisotropy, loadImage } from './surface.js';
 import { buildModel, CATALOG_BY_ID, mountRotationX, footprintHalf, TONES, currentMonth } from './furniture.js';
 import { newId } from './storage.js';
+import { settings } from './settings.js';
+
+// アニメーションを止めても動かす家具（動きが操作の結果を伝えるもの）
+const ALWAYS_ANIMATE = new Set(['mailbox', 'eggtimer']);
 
 export const ROOM = { W: 8, D: 8, H: 3.2 };
 export const DOOR = { w: 0.95, h: 2.12 };
@@ -410,7 +414,9 @@ export class Palace {
       this._colliders = [];
       for (const f of this.furniture.values()) {
         if (f.def.collide && f.host && f.host.key === 'floor' && !f.grabbed) {
+          const tag = f.inner.userData.nameTag, tp = tag && tag.parent; if (tp) tp.remove(tag);
           const b = new THREE.Box3().setFromObject(f.inner);
+          if (tp) tp.add(tag);
           if (b.max.y > 0.15 && b.min.y < 1.5) this._colliders.push(b); // 頭より上に浮かせた物はぶつからない
         }
       }
@@ -439,8 +445,16 @@ export class Palace {
 
   // ---------- 毎フレーム ----------
   update(dt, time) {
+    // 軽量化：アニメーションを間引く（3回に1回）・止める
+    const lvl = settings.animation || 'full';
+    this._animTick = (this._animTick || 0) + 1; this._animDt = (this._animDt || 0) + dt;
+    const run = lvl === 'full' || (lvl === 'reduced' && this._animTick % 3 === 0), adt = this._animDt;
+    if (run) this._animDt = 0;
     for (const f of this.furniture.values()) {
-      if (f.animate) f.animate(time, dt);
+      if (f.animate) {
+        if (ALWAYS_ANIMATE.has(f.type)) f.animate(time, dt);
+        else if (run && lvl !== 'off') f.animate(time, lvl === 'reduced' ? adt : dt);
+      }
       // 水飲み鳥が飲んだ回数が増えたら、保存の対象にする
       if (f.type === 'drinkingbird' && f.state.drinks !== f._savedDrinks) { f._savedDrinks = f.state.drinks; this.dirty = true; }
       for (const [n, part] of Object.entries(f.parts || {})) {

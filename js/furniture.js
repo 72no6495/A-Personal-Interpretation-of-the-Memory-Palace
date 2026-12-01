@@ -7,6 +7,8 @@ import * as THREE from './lib/three.module.min.js';
 import { birdLook, colorOf, DRINKS, birdPeriod } from './bird.js';
 import { envLook, ENV_SHAPES, ENV_COLORS, envelopeTexture, flapTexture, letterTexture } from './letterart.js';
 import { pageCount } from './notes.js';
+import { OVERLAY_Z } from './surface.js';
+import { buildPlant, buildMiniPlant, PLANT_KINDS, MINI_KINDS } from './plants.js';
 import { NOTE_KINDS, NOTE_TONES, NOTE_TONE_KEYS, CASE_CAPACITY, coverTexture, pageTexture, spineTexture } from './notes.js';
 
 export const TONES = {
@@ -19,6 +21,13 @@ export const TONES = {
 export const TONE_KEYS = Object.keys(TONES);
 // ノートの表紙の色（ノートだけが使う）
 Object.assign(TONES, NOTE_TONES);
+// 郵便ポストの色（ポストだけが使う）
+export const MAILBOX_TONES = {
+  mbRed: { name: '赤', color: 0xc8342f }, mbBlue: { name: '青', color: 0x2f5fa8 }, mbGreen: { name: '緑', color: 0x2f7a4a },
+  mbYellow: { name: '黄', color: 0xe8b830 }, mbBlack: { name: '黒', color: 0x2e2e30 }, mbSilver: { name: '銀', color: 0xb8b9bb },
+  mbWhite: { name: '白', color: 0xf3f1ed }, mbMint: { name: 'ミント', color: 0x8fd1bf },
+};
+Object.assign(TONES, MAILBOX_TONES);
 // 家具ごとに選べる色
 export const tonesFor = def => (def && def.tones) || TONE_KEYS;
 
@@ -181,19 +190,9 @@ const BUILDERS = {
     g.add(shade);
     return { group: g, surfaces: [] };
   },
-  plant(t) {
-    const g = group(lathe([[0, 0], [0.15, 0], [0.19, 0.34], [0.2, 0.36], [0, 0.36]], M(t)));
-    g.add(cyl(0.17, 0.17, 0.02, M(0x6b5544), 0, 0.345, 0));
-    const leaf = M(0x8fae8b), leaf2 = M(0x7a9c78);
-    const rnd = mulberry(7);
-    for (let i = 0; i < 9; i++) {
-      const s = sphere(0.14 + rnd() * 0.1, i % 2 ? leaf : leaf2, (rnd() - 0.5) * 0.35, 0.6 + rnd() * 0.65, (rnd() - 0.5) * 0.35, 10);
-      s.scale.y = 1.2;
-      g.add(s);
-    }
-    g.add(cyl(0.015, 0.02, 0.6, M(0x6d5a48), 0, 0.62, 0, 8));
-    return { group: g, surfaces: [] };
-  },
+  plant(t, props = {}) { return { group: buildPlant(t, props.kind), surfaces: [] }; },
+  // 小さな鉢（サボテン・多肉植物・お花・盆栽など）
+  miniplant(t, props = {}) { return { group: buildMiniPlant(t, props.kind), surfaces: [] }; },
   rug(t, props = {}) {
     const base = t === TONES.white.color ? 0xebe8e2 : t;
     const g = group(box(2.0, 0.012, 1.4, M(base), 0, 0.006, 0));
@@ -407,12 +406,24 @@ const BUILDERS = {
     return { group: g, surfaces: [{ ...face('front', wi, hi, 0, y, z, { label: '写真' }), rot: [-0.15, 0, 0] }] };
   },
   desklamp(t) {
-    const m = M(t), g = group(cyl(0.07, 0.08, 0.02, m, 0, 0.01, 0));
-    const a1 = box(0.015, 0.3, 0.015, M(ACCENT), 0, 0.16, 0); a1.rotation.z = 0.25; g.add(a1);
-    const a2 = box(0.015, 0.22, 0.015, M(ACCENT), -0.11, 0.33, 0); a2.rotation.z = -1.0; g.add(a2);
-    const sh = lathe([[0.01, 0], [0.02, -0.01], [0.07, -0.09], [0.075, -0.1]], M(t, { side: THREE.DoubleSide }), 24);
-    sh.position.set(-0.2, 0.4, 0); sh.rotation.z = 0.3; g.add(sh);
-    g.add(sphere(0.025, M(0xfffaf0, { emissive: 0xfff0d6, emissiveIntensity: 1 }), -0.225, 0.33, 0, 12));
+    // 台 → 関節 → 下の腕 → 関節 → 上の腕 → 関節 → かさ（腕と関節はすべてつながっている）
+    const m = M(t), arm = M(ACCENT), g = group(cyl(0.07, 0.08, 0.02, m, 0, 0.01, 0), cyl(0.022, 0.026, 0.03, arm, 0, 0.035, 0));
+    const J0 = new THREE.Vector3(0, 0.045, 0), J1 = new THREE.Vector3(0.06, 0.3, 0), J2 = new THREE.Vector3(-0.13, 0.4, 0);
+    const rod = (a, b) => {
+      const d = b.clone().sub(a), len = d.length();
+      const r = cyl(0.008, 0.008, len, arm, 0, 0, 0, 12);
+      r.position.copy(a).add(b).multiplyScalar(0.5);
+      r.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+      g.add(r);
+    };
+    rod(J0, J1); rod(J1, J2);
+    for (const j of [J0, J1, J2]) { const k = cyl(0.016, 0.016, 0.022, arm, j.x, j.y, j.z, 16); k.rotation.x = Math.PI / 2; g.add(k); }
+    // かさ：関節からぶら下がって、下の少し前を照らす
+    const head = new THREE.Group(); head.position.copy(J2); head.rotation.z = -0.45; g.add(head);
+    head.add(cyl(0.012, 0.012, 0.04, arm, 0, -0.02, 0, 12));
+    const sh = lathe([[0.012, 0], [0.022, -0.012], [0.068, -0.09], [0.074, -0.1]], M(t, { side: THREE.DoubleSide }), 24);
+    sh.position.y = -0.035; head.add(sh);
+    head.add(sphere(0.024, M(0xfffaf0, { emissive: 0xfff0d6, emissiveIntensity: 1 }), 0, -0.09, 0, 12));
     return { group: g, surfaces: [] };
   },
   clockS(t) {
@@ -694,7 +705,9 @@ const BUILDERS = {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0085, 0.0042, 8, 20), sc); ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; body.add(ring);
       const tail = box(0.006, 0.026, 0.003, sc, 0.004, 0.068, 0.0105); tail.rotation.z = 0.15; body.add(tail);
     } else if (look.extra === 'flower') {
-      const fl = new THREE.Group(); fl.position.set(-0.0165, 0.013, 0.006); fl.rotation.set(0.2, -0.6, 0.5); head.add(fl);
+      // 頭の表面（左上）に、外を向けて付ける（頭に埋まらないように）
+      const dir = new THREE.Vector3(-0.68, 0.6, 0.42).normalize();
+      const fl = new THREE.Group(); fl.position.copy(dir).multiplyScalar(0.0232); fl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); head.add(fl);
       for (let k = 0; k < 5; k++) { const ang = k / 5 * Math.PI * 2; fl.add(sphere(0.0034, M(0xf3a7bd), Math.cos(ang) * 0.0042, Math.sin(ang) * 0.0042, 0, 10)); }
       fl.add(sphere(0.0026, M(0xf2c94c), 0, 0, 0.0012, 10));
     }
@@ -702,13 +715,30 @@ const BUILDERS = {
     // セットのコップ：深くお辞儀したとき、くちばしの先がちょうど飲み物に入る位置
     //   （くちばしの先は台の上 約 9.1cm・手前 10.9cm まで下がる。どのコップでも飲み物の表面を 9.6cm にそろえる）
     const cup = birdCup(look.cup, look.drink); cup.position.set(0, 0, 0.108); g.add(cup);
-    // 名前のネームプレート：台を左へ少しのばし、コップに隠れないところに立てる
+    // 名前のネームプレート（位置は3通り）
+    //   side：台を左へのばして立てる / base：本体の台の手前に立てかける / top：鳥の上に浮かぶ（照準を合わせたときだけ見える）
     if (look.name) {
-      g.add(box(0.085, 0.008, 0.06, stand, -0.0875, 0.004, 0.02));
-      const plate = new THREE.Group(); plate.position.set(-0.088, 0.008, 0.044); plate.rotation.x = -0.5; g.add(plate);
-      plate.add(box(0.074, 0.02, 0.003, brass, 0, 0.01, 0));
-      const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.0165), new THREE.MeshLambertMaterial({ map: nameTexture(look.name) }));
-      tag.position.set(0, 0.01, 0.0016); plate.add(tag);
+      const PW = 0.084, PH = 0.022; // プレートの大きさ（少し大きめ）
+      const makePlate = () => {
+        const plate = new THREE.Group();
+        plate.add(box(PW + 0.004, PH + 0.004, 0.003, brass, 0, (PH + 0.004) / 2, 0));
+        const tag = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshLambertMaterial({ map: nameTexture(look.name) }));
+        tag.position.set(0, (PH + 0.004) / 2, 0.0016); plate.add(tag);
+        return plate;
+      };
+      if (look.namePos === 'top') {
+        // 離れていても読めるよう、画面の上での大きさを一定にする（遠近で小さくならない）
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTexture(look.name), transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: false }));
+        sp.scale.set(0.045 * 512 / 120, 0.045, 1); sp.position.set(0, 0.34, 0); sp.visible = false; sp.raycast = () => {}; sp.renderOrder = 5; sp.userData.noBounds = true;
+        g.add(sp); g.userData.nameTag = sp;
+      } else if (look.namePos === 'base') {
+        // 本体の台の手前のふちに、少し後ろへ傾けて立てかける
+        const plate = makePlate(); plate.position.set(0, 0.008, 0.026); plate.rotation.x = -0.32; g.add(plate);
+      } else {
+        // 本体の台と同じ奥行き・同じ高さで左へのばす（つなぎ目がずれないように）
+        g.add(box(0.09, 0.008, 0.06, stand, -0.09, 0.004, 0));
+        const plate = makePlate(); plate.position.set(-0.09, 0.008, 0.008); plate.rotation.x = -0.5; g.add(plate);
+      }
     }
     g.userData.birdBody = body;
     // 個体差：おじぎの平均の間隔と、揺れの速さは鳥ごとに違う。毎回の間隔も少しずつ不規則に変わる
@@ -747,12 +777,13 @@ const BUILDERS = {
   letter(t, props = {}) {
     const g = group(), text = props.text || '';
     const n = Math.max(1, Math.min(6, text.trim() ? pageCount(text) : 1));
-    const W = 0.148, H = 0.21, paper = M(0xfffdf6);
+    // 描ける面（少し浮いている）より上に置く：下に埋もれるとタップが便箋に届かない
+    const W = 0.148, H = 0.21, paper = M(0xfffdf6), BASE = OVERLAY_Z + 0.001;
     const rnd = mulberry(Math.floor((props.seed || 0.5) * 1e6));
     for (let k = 0; k < n; k++) {
       const top = k === n - 1;
       const sheet = new THREE.Group();
-      sheet.position.set((rnd() - 0.5) * 0.012 * (n - 1 - k), 0.0006 + k * 0.0009, (rnd() - 0.5) * 0.012 * (n - 1 - k));
+      sheet.position.set((rnd() - 0.5) * 0.012 * (n - 1 - k), BASE + k * 0.0009, (rnd() - 0.5) * 0.012 * (n - 1 - k));
       sheet.rotation.y = top ? 0 : (rnd() - 0.5) * 0.12;
       sheet.add(box(W, 0.0006, H, paper, 0, 0, 0));
       if (top) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ map: letterTexture(text, 0) })); pl.rotation.x = -Math.PI / 2; pl.position.y = 0.00035; sheet.add(pl); }
@@ -1099,6 +1130,12 @@ function fitTextTexture(text, aspect) {
 
 // ---------- ラグの柄 ----------
 export const RUG_PATTERNS = { plain: '無地', persian: 'ペルシャ', kilim: 'キリム', stripe: 'ストライプ', check: 'チェック', border: '縁取り', nordic: '北欧', dots: '水玉' };
+// 見た目の種類を選べる家具（置く前に家具のパネルで、置いたあとは手ツールで選ぶ）。最初の項目が初期値
+export const VARIANTS = {
+  rug: { key: 'pattern', label: '柄', opts: RUG_PATTERNS },
+  plant: { key: 'kind', label: '種類', opts: PLANT_KINDS },
+  miniplant: { key: 'kind', label: '種類', opts: MINI_KINDS },
+};
 const rugCache = new Map();
 function rugTexture(kind, base) {
   const key = kind + base;
@@ -1363,7 +1400,7 @@ export const CATALOG = [
   { id: 'sofa', name: 'ソファ', mount: 'floor', tone: 'gray', collide: true, note: '上に置ける' },
   { id: 'bed', name: 'ベッド', mount: 'floor', tone: 'oak', collide: true, note: '上に置ける' },
   { id: 'bookshelf', name: '本棚', mount: 'floor', tone: 'white', collide: true, note: '小物を置ける' },
-  { id: 'mailbox', name: '郵便ポスト', mount: 'floor', tone: 'gray', collide: true, note: '未来の自分へ手紙を出せる' },
+  { id: 'mailbox', name: '郵便ポスト', mount: 'floor', tone: 'mbRed', tones: Object.keys(MAILBOX_TONES), collide: true, note: '未来の自分へ手紙を出せる' },
   { id: 'notecase', name: 'ノート棚', mount: 'floor', tone: 'oak', collide: true, note: `ノートを${CASE_CAPACITY.notecase}冊しまえる` },
   { id: 'cabinet', name: 'キャビネット', mount: 'floor', tone: 'white', collide: true, note: '扉が開く・中に入れられる' },
   { id: 'tansu', name: 'タンス', mount: 'floor', tone: 'oak', collide: true, note: '引き出しが開く' },
@@ -1373,7 +1410,7 @@ export const CATALOG = [
   { id: 'pedestal', name: '台座', mount: 'floor', tone: 'white', collide: true, note: '描ける・飾れる' },
   { id: 'standboard', name: 'スタンドボード', mount: 'floor', tone: 'white', collide: true, note: '両面に描ける' },
   { id: 'floorlamp', name: 'フロアランプ', mount: 'floor', tone: 'white', collide: true, note: 'タップで点灯・消灯' },
-  { id: 'plant', name: '観葉植物', mount: 'floor', tone: 'white', collide: true },
+  { id: 'plant', name: '観葉植物', mount: 'floor', tone: 'white', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, note: '種類を選べる' },
   { id: 'rug', name: 'ラグ', mount: 'floor', tone: 'white', collide: false, note: '描ける・飾れる' },
 
   { id: 'frameS', name: '額縁（小）', mount: 'wall', tone: 'oak', note: '描ける・写真' },
@@ -1416,6 +1453,7 @@ export const CATALOG = [
   // 単体のコップは以前の宮殿を開くためだけに残す（カタログには出さない）
   { id: 'glass', name: 'コップ', mount: 'small', tone: 'white', hidden: true },
   { id: 'vase', name: '花瓶', mount: 'small', tone: 'white' },
+  { id: 'miniplant', name: '小さな鉢植え', mount: 'small', tone: 'white', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], note: 'サボテン・多肉・お花など' },
   { id: 'cup', name: 'カップ', mount: 'small', tone: 'white' },
   { id: 'books', name: '本', mount: 'small', tone: 'walnut' },
   { id: 'candle', name: 'キャンドル', mount: 'small', tone: 'white', note: 'タップで点灯・消灯' },
@@ -1433,9 +1471,9 @@ export const CATALOG = [
   { id: 'key', name: '鍵', mount: 'small', tone: 'oak' },
   { id: 'photostand', name: 'フォトスタンド', mount: 'small', tone: 'oak', note: '描ける・写真' },
   { id: 'desklamp', name: 'デスクランプ', mount: 'small', tone: 'white', note: 'タップで点灯・消灯' },
-  { id: 'letter', name: '便箋', mount: 'small', tone: 'white', note: '手紙を書いて封筒に入れられる' },
+  { id: 'letter', name: '便箋', mount: 'small', tone: 'white', flat: true, note: '手紙を書いて封筒に入れられる' },
   // 封筒は便箋から作る（一覧には出さない）
-  { id: 'envelope', name: '封筒', mount: 'small', tone: 'white', hidden: true },
+  { id: 'envelope', name: '封筒', mount: 'small', tone: 'white', hidden: true, flat: true },
   { id: 'eggtimer', name: 'エッグタイマー', mount: 'small', tone: 'mustard', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], note: 'タップでタイマーをセット' },
   { id: 'clockS', name: '置き時計', mount: 'small', tone: 'walnut' },
 ];
@@ -1453,8 +1491,13 @@ export function buildModel(type, toneKey, props = {}) {
   const r = BUILDERS[type](tone.color, props);
   r.parts = r.parts || [];
   // モデル座標でのバウンディングボックス（面の配置には影響しない）
+  //   浮かぶ名前などの飾り（userData.noBounds）は大きさに数えない
+  const extras = [];
+  r.group.traverse(o => { if (o.userData.noBounds) extras.push(o); });
+  const parents = extras.map(o => o.parent); extras.forEach(o => o.parent.remove(o));
   r.group.updateMatrixWorld(true);
   r.bounds = new THREE.Box3().setFromObject(r.group);
+  extras.forEach((o, i) => parents[i].add(o));
   return r;
 }
 

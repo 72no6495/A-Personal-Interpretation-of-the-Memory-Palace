@@ -3,6 +3,7 @@ import * as THREE from './lib/three.module.min.js';
 import { TRACKS } from './music.js';
 import { buses } from './audio.js';
 import { MOUNT_NAMES } from './furniture.js';
+import { settings } from './settings.js';
 import { birdLook, colorOf, birdPeriod, SIP_ML, BIRD_KINDS } from './bird.js';
 
 export const MONITOR_TYPES = new Set(['monitor', 'wallmonitor', 'wallmonitorL']);
@@ -71,7 +72,7 @@ export class Monitors {
     w.stats.timeMs += dt * 1000;
     if (this.t - this.lastDraw >= 1) { this.drawAll(false); return; }
     // 波形のページだけは、なめらかに動くよう頻繁に描き直す
-    if (this.t - (this.lastWave || 0) >= 1 / WAVE_FPS) {
+    if (settings.animation === 'full' && this.t - (this.lastWave || 0) >= 1 / WAVE_FPS) {
       this.lastWave = this.t;
       for (const f of w.furniture.values()) {
         if (!MONITOR_TYPES.has(f.type) || !f.root.parent || f.state.light === false || this.pageOf(f) !== 'wave') continue;

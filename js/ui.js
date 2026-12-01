@@ -2,7 +2,7 @@ import * as THREE from './lib/three.module.min.js';
 // 画面・HUD・パネル・モーダル
 import { settings, saveSettings, resetSettings, isTouchDevice } from './settings.js';
 import { PEN_COLORS, SHAPES, FONTS, TOOL_ORDER, TOOL_INFO } from './tools.js';
-import { CATALOG, TONES, TONE_KEYS, MOUNT_NAMES, CATALOG_TABS, tabOf, PRIM_DIMS, primDims, currentMonth, tonesFor, RUG_PATTERNS } from './furniture.js';
+import { CATALOG, TONES, TONE_KEYS, MOUNT_NAMES, CATALOG_TABS, tabOf, PRIM_DIMS, primDims, currentMonth, tonesFor, VARIANTS } from './furniture.js';
 import { isNoteType } from './notes.js';
 import { BIRD_COLORS, BIRD_KINDS, BIRD_ROWS, BIRD_DEFAULT, BirdEditor, randomLook, hexOf } from './bird.js';
 import { TRACKS } from './music.js';
@@ -327,6 +327,14 @@ export class UI {
     row('照準を表示', null, toggle('showCrosshair'));
     row('操作ヒントを表示', null, toggle('showHints'));
     row('画質', '低いほど動作が軽くなります', seg('pixelRatio', [[1, '軽量'], [1.5, '標準'], [2, '高精細']]));
+    section('軽量化');
+    const lite = document.createElement('button'); lite.className = 'btn small'; lite.textContent = 'まとめて軽くする';
+    lite.onclick = () => { Object.assign(settings, { pixelRatio: 1, fpsCap: 30, animation: 'reduced', cullFar: true, antialias: false }); sfx.click(); changed(); this.toast('軽くする設定にしました（「線をなめらかにする」は、ページを開き直したときに反映）', 3200); const y = root.scrollTop; this.renderSettings(root); root.scrollTop = y; };
+    row('まとめて軽くする', '画質・描く回数・アニメーション・遠くの小物・なめらかな線を、軽い設定にまとめて変えます', lite);
+    row('1秒に描く回数', '少ないほど電池と発熱を抑えられます（VR では制限しません）', seg('fpsCap', [[0, '制限なし'], [60, '60回'], [30, '30回']]));
+    row('動く家具のアニメーション', '時計・水飲み鳥・モニターの波形など。「止める」でも郵便ポストとエッグタイマーは動きます', seg('animation', [['full', 'すべて'], ['reduced', '間引く'], ['off', '止める']]));
+    row('遠くの小物を描かない', `${4.5}m より遠くの小物（カップ・本など）を描かずに軽くします`, toggle('cullFar'));
+    row('線をなめらかにする', 'アンチエイリアス。切ると軽くなります（ページを開き直したときに反映）', toggle('antialias'));
     section('キーボード（PC）');
     const kb = document.createElement('button'); kb.className = 'btn small'; kb.textContent = 'キーの割り当てを変える';
     kb.onclick = () => { sfx.click(); this.openKeyBindings(); };
@@ -687,7 +695,7 @@ export class UI {
           if (ph) group(label('合わせ方'), chip('フィット', ph.fit === 'cover', () => tools.setPhotoFit(o, 'cover')), chip('全体を中央に', ph.fit === 'contain', () => tools.setPhotoFit(o, 'contain')),
             chip('フレームを写真に合わせる', ph.fit === 'frame', () => tools.setPhotoFit(o, 'frame')), chip('写真を外す', false, () => tools.removePhoto(o)));
         }
-        if (o.kind === 'furniture' && o.type === 'rug') group(label('柄'), ...Object.entries(RUG_PATTERNS).map(([k, n]) => chip(n, (o.state.pattern || 'plain') === k, () => tools.setRugPattern(o, k))));
+        if (o.kind === 'furniture' && VARIANTS[o.type]) { const vr = VARIANTS[o.type], first = Object.keys(vr.opts)[0]; group(label(vr.label), ...Object.entries(vr.opts).map(([k, n]) => chip(n, (o.state[vr.key] || first) === k, () => tools.setVariant(o, k)))); }
         // 角度・高さ（空中に固定）、オブジェクトの寸法
         if (o.kind === 'furniture') {
           const deg = v => Math.round((v || 0) * 180 / Math.PI) + '°';
@@ -794,6 +802,17 @@ export class UI {
           tabs.append(mk('−', -1), val, mk('＋', 1));
         }
       }
+      // ラグの柄・植物の種類は置く前に選べる
+      if (VARIANTS[st.furnitureType]) {
+        const vr = VARIANTS[st.furnitureType], ty = st.furnitureType, first = Object.keys(vr.opts)[0];
+        const s3 = document.createElement('div'); s3.className = 'tp-sep'; tabs.appendChild(s3);
+        const lb = document.createElement('span'); lb.className = 'tp-label'; lb.textContent = vr.label; tabs.appendChild(lb);
+        for (const [k, n] of Object.entries(vr.opts)) {
+          const b = document.createElement('button'); b.className = 'chip' + ((st.variants[ty] || first) === k ? ' on' : ''); b.textContent = n;
+          b.onclick = () => { sfx.click(); st.variants[ty] = k; this.updateToolPanel(); };
+          tabs.appendChild(b);
+        }
+      }
       // 照準（画面の中心）の位置に置く（スマホ・PC）
       const pl = document.createElement('button'); pl.className = 'chip on'; pl.textContent = '照準の位置に置く' + (isTouchDevice || !labelOf('place', 1) ? '' : `（${labelOf('place', 1)}）`);
       pl.onclick = () => { ft.hover({ x: 0, y: 0 }); ft.place(); };
@@ -864,6 +883,7 @@ export class UI {
         };
         for (const [k, label, type] of BIRD_ROWS) {
           if (k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')) continue;
+          if (k === 'namePos' && !look.name) continue;
           const items = type === 'color'
             ? Object.entries(BIRD_COLORS[k]).map(([v, [n]]) => pickBtn(k, v, look[k] === v, '', n, hexOf(k, v)))
             : Object.entries(BIRD_KINDS[k]).map(([v, n]) => pickBtn(k, v, look[k] === v, n));

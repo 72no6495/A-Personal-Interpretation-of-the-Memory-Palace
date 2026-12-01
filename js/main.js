@@ -22,12 +22,14 @@ import { buildModel, CATALOG_BY_ID } from './furniture.js';
 import * as store from './storage.js';
 
 const AUTOSAVE_MS = 60000;
+const CULL_DIST = 4.5;  // これより遠い小物は描かない（設定で「遠くの小物を描かない」のとき）
+const CULL_LAYER = 3;
 
 class App {
   constructor() {
     loadSettings();
     const canvas = document.getElementById('view');
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.antialias !== false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.pixelRatio));
     this.camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.03, 60);
     this.player = new Player(this.camera);
@@ -94,6 +96,12 @@ class App {
   }
 
   frame() {
+    // 描く回数の上限（VR ではヘッドセットに合わせるので制限しない）
+    if (settings.fpsCap && !this.xr.active) {
+      const now = performance.now();
+      if (this.lastFrameAt && now - this.lastFrameAt < 1000 / settings.fpsCap - 2) return;
+      this.lastFrameAt = now;
+    }
     const dt = Math.min(0.05, this.clock.getDelta());
     this.time += dt;
     if (this.inGame && this.world) {
@@ -109,6 +117,8 @@ class App {
       this.timers.update();
       this.crystals.update(dt);
       this.letters.update(dt);
+      if (this.frameCount % 20 === 0) this.cullFar();
+      this.updateNameTags(dt);
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
       this.renderer.render(this.world.scene, this.camera);
       this.photo.afterRender();
@@ -121,6 +131,43 @@ class App {
       this.titleWorld.update(dt, this.time);
       this.logo.update(!document.getElementById('title').classList.contains('hidden'));
       this.renderer.render(this.titleWorld.scene, this.camera);
+    }
+  }
+
+  // 遠くの小物を描かない（レイヤーを分けて、カメラに写らないようにする）
+  cullFar() {
+    const w = this.world;
+    if (!w) return;
+    const on = !!settings.cullFar, cam = new THREE.Vector3(), p = new THREE.Vector3();
+    this.camera.getWorldPosition(cam);
+    for (const f of w.furniture.values()) {
+      if (f.def.mount !== 'small') continue;
+      const far = on && f.root.getWorldPosition(p).distanceTo(cam) > CULL_DIST;
+      if (!!f._culled === far) continue;
+      f._culled = far;
+      f.root.traverse(o => o.layers.set(far ? CULL_LAYER : 0));
+    }
+  }
+
+  // 水飲み鳥の「上に浮かぶ」名前：照準（画面の中心）を合わせているか、選んでいるあいだだけ、ふわっと出す
+  updateNameTags(dt) {
+    const w = this.world;
+    if (!w) return;
+    const tags = [];
+    for (const f of w.furniture.values()) if (f.type === 'drinkingbird' && f.inner && f.inner.userData.nameTag) tags.push(f);
+    if (!tags.length) return;
+    if ((this.frameCount || 0) % 4 === 0) {
+      const h = this.pickAt({ x: 0, y: 0 });
+      let o = h && h.target.type === 'object' ? h.target.object : null;
+      this.aimedBird = o && o.type === 'drinkingbird' ? o : null;
+    }
+    for (const f of tags) {
+      const sp = f.inner.userData.nameTag;
+      const on = f === this.aimedBird || this.tools.isSelected(f);
+      const m = sp.material;
+      m.opacity += ((on ? 1 : 0) - m.opacity) * Math.min(1, dt * 8);
+      sp.visible = m.opacity > 0.02;
+      sp.position.y = 0.34 + (1 - m.opacity) * -0.02; // 少し浮き上がりながら出る
     }
   }
 
@@ -234,6 +281,7 @@ class App {
     if (!this.overviewCam) this.overviewCam = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 100);
     const cam = this.overviewCam;
     cam.aspect = width / height;
+    cam.layers.enable(CULL_LAYER); // 見おろした景色には遠くの小物も写す
     cam.position.set(ROOM.W * 1.12, ROOM.H * 3.55, ROOM.D * 1.38);
     cam.lookAt(0.15, 0.55, 0.3);
     cam.updateProjectionMatrix();

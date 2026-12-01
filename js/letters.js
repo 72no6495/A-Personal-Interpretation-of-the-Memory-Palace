@@ -317,6 +317,16 @@ export class Letters {
   // =====================================================================
   // 画面（PC・スマホ）
   // =====================================================================
+  // 便箋を置いたとき：今書くか、あとで書くか
+  askWrite(f) {
+    if (this.app.xr.active) { this.openVR('letter', f); return; }
+    this.app.ui.openModal((box, close) => {
+      box.innerHTML = `<h3>便箋を置きました</h3><p>今すぐ手紙を書きますか？　あとで書くときは、便箋をタップしてください。</p>
+        <div class="row"><button class="btn" data-a="later">あとで書く</button><button class="btn primary" data-a="now">今書く</button></div>`;
+      box.querySelector('[data-a=later]').onclick = () => { sfx.click(); close(); };
+      box.querySelector('[data-a=now]').onclick = () => { close(); if (this.world.furniture.has(f.id)) this.openLetter(f); };
+    }, { className: 'timer-modal' });
+  }
   // 便箋：書く → 封筒に入れる
   openLetter(f) {
     if (this.app.xr.active) { this.openVR('letter', f); return; }

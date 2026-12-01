@@ -34,6 +34,11 @@ export const DEFAULTS = {
   vrPanelSize: 1,          // VR：パレットの大きさ
   keyBindings: {},         // キーの割り当て（初期設定から変えた操作だけ）
   vrQuality: 'standard',   // VR：画質 'low' | 'standard' | 'high' | 'ultra'
+  // 軽量化（画質のほか）
+  fpsCap: 0,               // 1秒に描く回数の上限（0 = 制限なし、60、30）
+  animation: 'full',       // 動く家具のアニメーション 'full' | 'reduced'（間引く）| 'off'（止める）
+  cullFar: false,          // 遠くの小物を描かない
+  antialias: true,         // 線のギザギザをなめらかにする（次に開いたときに反映）
 };
 
 // VR の画質：描画の解像度（倍率）と、視野の端を粗く描く度合い（フォービエーション）
