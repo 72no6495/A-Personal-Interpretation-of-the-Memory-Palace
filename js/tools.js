@@ -423,6 +423,7 @@ class TextTool {
     this.app.history.push({ undo: () => s.putRegion(before, rect), redo: () => s.putRegion(after, rect) });
     this.app.markDirty();
     sfx.paste();
+    this.tools.resetSize('textSize');
   }
 
   // 高画質：文字だけの高解像度オブジェクトとして貼る（小さい文字もくっきり）
@@ -467,6 +468,7 @@ class TextTool {
     });
     this.app.markDirty();
     sfx.paste();
+    this.tools.resetSize('textSize');
   }
 }
 
@@ -524,11 +526,12 @@ class FurnitureTool {
   ensureGhost() {
     const st = this.tools.state;
     if (!st.furnitureType) { this.removeGhost(); return null; }
-    if (this.ghost && this.ghostType === st.furnitureType && this.ghostTone === st.furnitureTone && this.ghostState === st.furnitureState) return this.ghost;
+    if (this.ghost && this.ghostType === st.furnitureType && this.ghostTone === st.furnitureTone && this.ghostState === st.furnitureState && this.ghostDims === JSON.stringify(st.primDims[st.furnitureType] || null)) return this.ghost;
     this.removeGhost();
     const def = CATALOG_BY_ID[st.furnitureType];
-    const built = buildModel(st.furnitureType, st.furnitureTone || def.tone, st.furnitureState || {});
+    const built = buildModel(st.furnitureType, st.furnitureTone || def.tone, this.placeState() || {});
     this.ghostState = st.furnitureState;
+    this.ghostDims = JSON.stringify(st.primDims[st.furnitureType] || null);
     const root = new THREE.Group();
     built.group.rotation.x = mountRotationX(def.mount);
     root.add(built.group);
@@ -542,6 +545,22 @@ class FurnitureTool {
     this.valid = null;
   }
   rotate(dir) { this.rotOffset += dir * ROT_STEP; sfx.click(); }
+  // 置くときの状態（本棚から取り出したノート、置く前に決めたオブジェクトの寸法）
+  placeState() {
+    const st = this.tools.state;
+    if (st.furnitureState) return st.furnitureState;
+    const d = st.primDims[st.furnitureType];
+    return d ? { dims: { ...d } } : null;
+  }
+  // 置く前に寸法を変える（オブジェクト）
+  resizeBefore(dim, dir) {
+    const st = this.tools.state, type = st.furnitureType;
+    if (!PRIM_DIMS[type]) return;
+    const cur = primDims(type, { dims: st.primDims[type] || {} }), v = cur[dim];
+    st.primDims[type] = { ...(st.primDims[type] || {}), [dim]: stepSize(v, dir) };
+    this.removeGhost(); sfx.click();
+    this.app.ui.updateToolPanel();
+  }
 
   hover(ndc) {
     const g = this.ensureGhost();
@@ -575,7 +594,7 @@ class FurnitureTool {
     const v = this.valid;
     if (!v) { sfx.error(); this.app.ui.toast('ここには置けません'); return; }
     const st = this.tools.state;
-    const furn = this.app.world.addFurniture({ type: st.furnitureType, tone: st.furnitureTone, host: v.host, x: v.x, y: v.y, rot: v.rot, state: st.furnitureState || null });
+    const furn = this.app.world.addFurniture({ type: st.furnitureType, tone: st.furnitureTone, host: v.host, x: v.x, y: v.y, rot: v.rot, state: this.placeState() });
     if (!furn) return;
     const w = this.app.world;
     // 本棚から取り出したノート：置くのと同時に本棚から外す
@@ -589,6 +608,8 @@ class FurnitureTool {
     this.app.markDirty();
     sfx.place();
     if (furn.type === 'gramophone') this.app.chooseTrack(furn);
+    // 置く前に決めたオブジェクトの寸法は、置いたら初期値に戻す
+    if (st.primDims[furn.type]) { delete st.primDims[furn.type]; this.removeGhost(); this.app.ui.updateToolPanel(); }
     if (from) {
       st.furnitureType = null; st.furnitureState = null; st.fromShelf = null;
       this.removeGhost();
@@ -709,6 +730,7 @@ class ImageTool {
     sfx.paste();
     this.removeGhost();
     this.pending = null;
+    if (!p.sticky) this.tools.resetSize('imageSize');
     this.tools.select('hand');
     this.tools.setSelected(obj);
     this.app.ui.toast(p.sticky ? '付箋を貼りました。ペンや文字で書き込めます' : '貼り付けました。ペンで上に描いたり、手ツールで動かせます');
@@ -793,6 +815,8 @@ class HandTool {
     const was = obj && obj === this.tools.selected;
     if (obj && this.tools.isSelected(obj) && obj !== this.tools.selected) this.tools.makePrimary(obj);
     else if (obj !== this.tools.selected) { this.tools.setSelected(obj); if (obj && !part && !this.app.notes.isNoteThing(obj)) sfx.pick(); }
+    // 水晶玉は、中に宮殿のレプリカが浮かぶ
+    this.app.crystals.handleTap(obj);
     // エッグタイマーは時間を決める（鳴っていれば止める）
     if (this.app.timers.handleTap(obj)) return;
     // ノートは開いて読む、本棚は中のノートを選ぶ
@@ -857,6 +881,7 @@ class HandTool {
     if (!d.moved) {
       // 選択中のモニターをもう一度クリック → 次の画面
       if (d.was && this.app.monitors.isMonitor(d.obj) && d.part !== 'music') { this.app.monitors.next(d.obj); sfx.click(); return; }
+      this.app.crystals.handleTap(d.obj);
       if (this.app.timers.handleTap(d.obj)) return;
       if (this.app.notes.handleTap(d.obj, d.part)) return;
       if (d.part) this.togglePart(d.obj, d.part);
@@ -874,6 +899,12 @@ class HandTool {
 }
 
 // ------------------------------------------------------------
+// 置く前に決める大きさの初期値（置いたら初期値に戻す：前に変えた大きさを次へ引き継がない）
+export const SIZE_DEFAULTS = { textSize: 10, imageSize: 0.8 };
+// 拡大・縮小の限度（置いたときの大きさに関係なく、いつも同じ）
+const SCALE_LIMITS = { image: [0.01, 8], furniture: [0.3, 3], prim: [0.1, 10] }; // 画像・文字は長い辺の長さ（m）、家具は倍率
+export const PRIM_LIMITS = [0.005, 10]; // オブジェクトの寸法（m）
+
 // 複製するときの状態：曲は流さず、水飲み鳥・タイマーは新しい個体として始める
 function copyState(st) {
   const c = JSON.parse(JSON.stringify({ ...st, track: null }));
@@ -900,6 +931,8 @@ export class Tools {
       furnitureType: null,
       furnitureTone: null,
       furnitureState: null, // 本棚から取り出したノートなど、置くときの状態
+      primDims: {},
+      nudgeStep: 0.01,       // 位置の微調整の幅（m）          // 置く前に決めたオブジェクトの寸法（種類ごと。置いたら消える）
       fromShelf: null,
       furnitureMount: 'floor',
     };
@@ -1109,7 +1142,12 @@ export class Tools {
 
   scaleSelected(factor) {
     const o = this.selected; if (!o) return;
-    const [lo, hi] = o.kind === 'image' ? [0.15, 6] : [0.4, 2.5];
+    let lo, hi;
+    if (o.kind === 'image') {
+      // 画像・文字：長い辺の長さで決める（置いたときの大きさに関係なく同じ範囲）
+      const side = Math.max(o.w, o.h), [a, b] = SCALE_LIMITS.image;
+      lo = a / side; hi = b / side;
+    } else [lo, hi] = o.def.prim ? SCALE_LIMITS.prim : SCALE_LIMITS.furniture;
     const ns = Math.max(lo, Math.min(hi, o.scale * factor));
     if (Math.abs(ns - o.scale) < 1e-4) return;
     const before = { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale };
@@ -1144,6 +1182,13 @@ export class Tools {
     sfx.remove();
   }
 
+  // 置いたあと：大きさの設定を初期値に戻す
+  resetSize(key) {
+    if (this.state[key] === SIZE_DEFAULTS[key]) return;
+    this.state[key] = SIZE_DEFAULTS[key];
+    this.app.ui.updateToolPanel();
+  }
+
   // 浮遊モードの切り替え（ペンのとき）
   toggleAir() {
     const st = this.state;
@@ -1175,6 +1220,55 @@ export class Tools {
     this.app.markDirty();
     sfx.click();
   }
+
+  // ---- 位置の微調整：画面で見た向き（左右・上下）に、置いた面の上で少しずつ動かす ----
+  nudgeSelected(sx, sy) {
+    const w = this.app.world, set = this.moveSet();
+    if (!set.length) return;
+    const step = this.state.nudgeStep || 0.01;
+    const cam = this.app.camera, q = new THREE.Quaternion(); cam.getWorldQuaternion(q);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const items = set.map(o => {
+      const before = { host: o.host, x: o.x, y: o.y, rot: o.rot, scale: o.scale };
+      const n = new THREE.Vector3(0, 0, 1).transformDirection(o.host.group.matrixWorld);
+      // 床や天板：画面の上＝奥。壁など：画面の上＝上
+      let up = Math.abs(n.y) > 0.7 ? new THREE.Vector3(0, 0, -1).applyQuaternion(q).setY(0) : new THREE.Vector3(0, 1, 0);
+      if (up.lengthSq() < 1e-6) up = new THREE.Vector3(0, 1, 0);
+      const dir = right.clone().multiplyScalar(sx).addScaledVector(up.normalize(), sy);
+      dir.addScaledVector(n, -dir.dot(n)); // 面にそった向きだけ
+      if (dir.lengthSq() < 1e-8) return null;
+      dir.normalize().multiplyScalar(step);
+      const p = o.root.getWorldPosition(new THREE.Vector3()).add(dir), lp = o.host.worldToLocal(p);
+      return { o, before, after: { host: o.host, x: lp.x, y: lp.y, rot: o.rot, scale: o.scale } };
+    }).filter(Boolean);
+    const put = k => items.forEach(m => w.attach(m.o, m[k].host, m[k].x, m[k].y, m[k].rot, m[k].scale));
+    put('after');
+    this.app.history.push({ undo: () => put('before'), redo: () => put('after') });
+    this.app.markDirty();
+    sfx.hover();
+  }
+
+  // ---- ネームプレートの文字・額縁の写真・ラグの柄（手ツールのオプション） ----
+  async setPlateText(o) {
+    const t = await this.app.ui.prompt('プレートの文字', 'プレートに書く文字を入れてください。プレートに収まる大きさに自動で合わせます。', o.state.plateText || '', '決定');
+    if (t === null || t === undefined) return;
+    this.setPose(o, { plateText: t.trim() ? t.trim().slice(0, 40) : null }, true);
+    sfx.paste();
+  }
+  async choosePhoto(o) {
+    const file = await this.app.ui.pickFile('image/*');
+    if (!file) return;
+    try {
+      this.app.ui.busy(true, '写真を読み込み中…');
+      const p = await prepareImage(file);
+      this.setPose(o, { photo: { src: p.src, aspect: p.aspect, fit: (o.state.photo && o.state.photo.fit) || 'cover' } }, true);
+      sfx.paste();
+    } catch (e) { this.app.ui.toast(e.message || '写真を読み込めませんでした'); sfx.error(); }
+    finally { this.app.ui.busy(false); }
+  }
+  setPhotoFit(o, fit) { if (o.state.photo) { this.setPose(o, { photo: { ...o.state.photo, fit } }, true); sfx.click(); } }
+  removePhoto(o) { this.setPose(o, { photo: null }, true); sfx.remove(); }
+  setRugPattern(o, pattern) { this.setPose(o, { pattern: pattern === 'plain' ? null : pattern }, true); sfx.color(); }
 
   // ---- 角度・高さ（空中に固定）・寸法 ----
   // 状態の一部を変えて置き直す（元に戻せる）
@@ -1213,8 +1307,7 @@ export class Tools {
   resizeSelected(dim, dir) {
     const o = this.selected; if (!o || o.kind !== 'furniture' || !PRIM_DIMS[o.type]) return;
     const cur = primDims(o.type, o.state), v = cur[dim];
-    const step = v < 0.1 ? 0.01 : v < 0.5 ? 0.05 : 0.1;
-    const nv = Math.max(0.01, Math.min(4, Math.round((v + dir * step) * 1000) / 1000));
+    const nv = stepSize(v, dir);
     if (o.type === 'ring' && dim === 'h' && nv > cur.w * 0.45) return;
     const dims = { ...((o.state && o.state.dims) || {}), [dim]: nv };
     this.setPose(o, { dims }, true); sfx.click();
@@ -1371,4 +1464,11 @@ export class Tools {
 function union(a, b) {
   const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+// オブジェクトの寸法を1段階変える（小さいときは細かく、大きいときは大きく）
+export function stepSize(v, dir) {
+  const step = v < 0.02 ? 0.002 : v < 0.1 ? 0.01 : v < 0.5 ? 0.05 : v < 2 ? 0.1 : 0.25;
+  const nv = Math.round((v + dir * step) * 1000) / 1000;
+  return Math.max(PRIM_LIMITS[0], Math.min(PRIM_LIMITS[1], nv));
 }

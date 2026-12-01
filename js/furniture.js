@@ -192,15 +192,21 @@ const BUILDERS = {
     g.add(cyl(0.015, 0.02, 0.6, M(0x6d5a48), 0, 0.62, 0, 8));
     return { group: g, surfaces: [] };
   },
-  rug(t) {
-    const g = group(box(2.0, 0.012, 1.4, M(t === TONES.white.color ? 0xebe8e2 : t), 0, 0.006, 0));
+  rug(t, props = {}) {
+    const base = t === TONES.white.color ? 0xebe8e2 : t;
+    const g = group(box(2.0, 0.012, 1.4, M(base), 0, 0.006, 0));
+    // 柄（テンプレート）：描ける面の下に敷く
+    if (props.pattern && props.pattern !== 'plain' && RUG_PATTERNS[props.pattern]) {
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(1.98, 1.38), new THREE.MeshLambertMaterial({ map: rugTexture(props.pattern, base) }));
+      pl.rotation.x = -Math.PI / 2; pl.position.y = 0.0127; g.add(pl);
+    }
     return { group: g, surfaces: [top('top', 1.98, 1.38, 0.0122, 0, 0, { label: 'ラグ' })] };
   },
 
   // ---------- 壁掛け ----------
-  frameS(t) { return frame(t, 0.62, 0.47); },
-  frameL(t) { return frame(t, 1.24, 0.86); },
-  frameP(t) { return frame(t, 0.5, 0.7); },
+  frameS(t, p) { return frame(t, 0.62, 0.47, p); },
+  frameL(t, p) { return frame(t, 1.24, 0.86, p); },
+  frameP(t, p) { return frame(t, 0.5, 0.7, p); },
   board(t) {
     const m = M(t), g = group(box(1.46, 0.96, 0.035, m, 0, 0, 0.0175));
     g.add(box(1.38, 0.88, 0.01, M(0xd8c4a4), 0, 0, 0.038));
@@ -380,18 +386,23 @@ const BUILDERS = {
     g.add(sphere(0.07, M(0xf6f6f4), 0, 0.095, 0, 28));
     return { group: g, surfaces: [] };
   },
-  photostand(t) {
+  photostand(t, props = {}) {
     const m = M(t), g = group();
+    let wi = 0.17, hi = 0.23;
+    const ph = props.photo;
+    if (ph && ph.fit === 'frame' && ph.aspect) { const L = 0.23; if (ph.aspect >= 1) { wi = L; hi = L / ph.aspect; } else { hi = L; wi = L * ph.aspect; } }
+    const W = wi + 0.03, H = hi + 0.03, cy = H / 2;
     const fr = new THREE.Group();
-    fr.add(box(0.2, 0.26, 0.015, m, 0, 0.13, 0));
-    fr.add(box(0.17, 0.23, 0.004, M(0xfcfcfa), 0, 0.13, 0.0095));
+    fr.add(box(W, H, 0.015, m, 0, cy, 0));
+    fr.add(box(wi, hi, 0.004, M(0xfcfcfa), 0, cy, 0.0095));
+    if (ph) fr.add(photoPlane(ph, wi, hi, 0, cy, 0.0118));
     fr.rotation.x = -0.15;
     g.add(fr);
-    const leg = box(0.02, 0.2, 0.01, m, 0, 0.1, -0.06); leg.rotation.x = 0.35; g.add(leg);
+    const leg = box(0.02, Math.min(0.2, H * 0.77), 0.01, m, 0, Math.min(0.1, H * 0.38), -0.06); leg.rotation.x = 0.35; g.add(leg);
     const c = Math.cos(-0.15), s = Math.sin(-0.15);
     // 正面の面（フレームと同じ傾き）
-    const y = 0.13 * c - 0.0116 * s, z = 0.13 * s + 0.0116 * c;
-    return { group: g, surfaces: [{ ...face('front', 0.17, 0.23, 0, y, z, { label: '写真' }), rot: [-0.15, 0, 0] }] };
+    const y = cy * c - 0.0116 * s, z = cy * s + 0.0116 * c;
+    return { group: g, surfaces: [{ ...face('front', wi, hi, 0, y, z, { label: '写真' }), rot: [-0.15, 0, 0] }] };
   },
   desklamp(t) {
     const m = M(t), g = group(cyl(0.07, 0.08, 0.02, m, 0, 0.01, 0));
@@ -767,11 +778,16 @@ const BUILDERS = {
   },
   wallmonitor(t) { return wallMonitor(t, 0.96, 0.54); },
   wallmonitorL(t) { return wallMonitor(t, 1.68, 0.945); },
-  nameplate(t) {
+  nameplate(t, props = {}) {
     const m = M(t), g = group(box(0.24, 0.014, 0.07, m, 0, 0.007, 0));
     const plate = new THREE.Group(); plate.position.set(0, 0.014, 0.01); plate.rotation.x = -0.45;
     plate.add(box(0.23, 0.075, 0.008, m, 0, 0.0375, 0));
     plate.add(box(0.215, 0.06, 0.002, M(0xfcfcfa), 0, 0.0375, 0.005));
+    // 手ツールの「文字を入れる」で書いた文字（プレートに収まる大きさに自動で合わせる）
+    if (props.plateText) {
+      const tx = new THREE.Mesh(new THREE.PlaneGeometry(0.205, 0.054), new THREE.MeshLambertMaterial({ map: fitTextTexture(props.plateText, 0.205 / 0.054), transparent: true }));
+      tx.position.set(0, 0.0375, 0.00605); plate.add(tx);
+    }
     g.add(plate);
     const c = Math.cos(-0.45), s = Math.sin(-0.45);
     const ly = 0.0375, lz = 0.0061;
@@ -784,6 +800,7 @@ const BUILDERS = {
     const glass = new THREE.Mesh(new THREE.SphereGeometry(0.075, 40, 28), glassMaterial());
     glass.position.y = 0.11; glass.renderOrder = 2; g.add(glass);
     const core = sphere(0.03, M(0xffffff, { emissive: 0xb8a6e6, emissiveIntensity: 0.45, transparent: true, opacity: 0.55 }), 0, 0.11, 0, 20);
+    core.userData.crystalCore = true;
     g.add(core);
     return { group: g, surfaces: [], animate(time) { core.scale.setScalar(1 + Math.sin(time * 1.3) * 0.12); } };
   },
@@ -937,6 +954,114 @@ function birdCup(kind = 'glass', drink = 'water') {
   return g;
 }
 
+// ---------- 写真（額縁・フォトスタンド） ----------
+// fit：cover（フレームいっぱいに・はみ出しは切る）／contain（写真全体を中央に）／frame（フレームを写真の比率に合わせる）
+const photoTexCache = new Map();
+function photoTexture(src) {
+  if (photoTexCache.has(src)) return photoTexCache.get(src);
+  const tex = new THREE.Texture(); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const img = new Image(); img.onload = () => { tex.image = img; tex.needsUpdate = true; }; img.src = src;
+  if (photoTexCache.size > 40) photoTexCache.clear();
+  photoTexCache.set(src, tex);
+  return tex;
+}
+function photoPlane(ph, w, h, x, y, z) {
+  const a = ph.aspect || 1, inner = w / h;
+  let pw = w, phh = h;
+  const tex = photoTexture(ph.src).clone(); tex.needsUpdate = !!tex.image;
+  if (ph.fit === 'contain') { if (a > inner) phh = w / a; else pw = h * a; }
+  else if (ph.fit !== 'frame') {
+    // はみ出す分を切る
+    if (a > inner) { const k = inner / a; tex.repeat.set(k, 1); tex.offset.set((1 - k) / 2, 0); }
+    else { const k = a / inner; tex.repeat.set(1, k); tex.offset.set(0, (1 - k) / 2); }
+  }
+  // 画像の読み込みが終わったら、写したテクスチャも更新する
+  const src = photoTexture(ph.src);
+  if (!src.image) { const iv = setInterval(() => { if (src.image) { tex.image = src.image; tex.needsUpdate = true; clearInterval(iv); } }, 100); setTimeout(() => clearInterval(iv), 15000); }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, phh), new THREE.MeshLambertMaterial({ map: tex }));
+  m.position.set(x, y, z);
+  return m;
+}
+
+// ---------- 文字をプレートにぴったり収める ----------
+const fitTexCache = new Map();
+function fitTextTexture(text, aspect) {
+  const key = aspect.toFixed(3) + '|' + text;
+  if (fitTexCache.has(key)) return fitTexCache.get(key);
+  const W = 1024, H = Math.round(W / aspect), c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const fam = '"Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif';
+  const lines = String(text).split('\n').slice(0, 4);
+  // 幅と高さの両方に収まる、いちばん大きな文字
+  x.font = `600 100px ${fam}`;
+  const wMax = Math.max(1, ...lines.map(l => x.measureText(l).width));
+  const fs = Math.max(10, Math.min(W * 0.92 * 100 / wMax, H * 0.86 / (lines.length * 1.18)));
+  x.font = `600 ${fs}px ${fam}`; x.fillStyle = '#2b2620'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  lines.forEach((l, i) => x.fillText(l, W / 2, H / 2 + (i - (lines.length - 1) / 2) * fs * 1.18));
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  if (fitTexCache.size > 60) fitTexCache.clear();
+  fitTexCache.set(key, tex);
+  return tex;
+}
+
+// ---------- ラグの柄 ----------
+export const RUG_PATTERNS = { plain: '無地', persian: 'ペルシャ', kilim: 'キリム', stripe: 'ストライプ', check: 'チェック', border: '縁取り', nordic: '北欧', dots: '水玉' };
+const rugCache = new Map();
+function rugTexture(kind, base) {
+  const key = kind + base;
+  if (rugCache.has(key)) return rugCache.get(key);
+  const W = 1024, H = 714, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const col = new THREE.Color(base);
+  const hsl = {}; col.getHSL(hsl);
+  const tint = (dl, ds = 0, dh = 0) => '#' + new THREE.Color().setHSL((hsl.h + dh + 1) % 1, Math.min(1, Math.max(0, hsl.s + ds)), Math.min(0.95, Math.max(0.05, hsl.l + dl))).getHexString();
+  const bg = '#' + col.getHexString(), dark = tint(-0.25, 0.1), light = tint(0.22), acc = tint(-0.05, 0.25, 0.5);
+  x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  const rect = (a, b, w, h, c2) => { x.fillStyle = c2; x.fillRect(a, b, w, h); };
+  if (kind === 'persian') {
+    const red = '#8e2a2e', navy = '#23324f', cream = '#efe2c4', gold = '#c9a050';
+    rect(0, 0, W, H, red); rect(34, 34, W - 68, H - 68, navy); rect(60, 60, W - 120, H - 120, cream); rect(78, 78, W - 156, H - 156, red);
+    // 縁の小さな模様
+    x.fillStyle = gold; for (let i = 0; i < 40; i++) { const px = 50 + i * (W - 100) / 39; x.beginPath(); x.arc(px, 47, 6, 0, 7); x.arc(px, H - 47, 6, 0, 7); x.fill(); }
+    for (let i = 0; i < 26; i++) { const py = 50 + i * (H - 100) / 25; x.beginPath(); x.arc(47, py, 6, 0, 7); x.arc(W - 47, py, 6, 0, 7); x.fill(); }
+    // 中央のメダリオン
+    const cx = W / 2, cy = H / 2;
+    for (const [r, c2] of [[200, navy], [170, cream], [140, gold], [100, red], [60, cream], [26, navy]]) { x.fillStyle = c2; x.beginPath(); for (let k = 0; k <= 16; k++) { const ang = k / 16 * Math.PI * 2, rr2 = r * (k % 2 ? 0.82 : 1); x.lineTo(cx + Math.cos(ang) * rr2 * 1.25, cy + Math.sin(ang) * rr2 * 0.85); } x.fill(); }
+    // 四隅の飾り
+    for (const [qx, qy] of [[110, 110], [W - 110, 110], [110, H - 110], [W - 110, H - 110]]) { x.fillStyle = navy; x.beginPath(); x.arc(qx, qy, 40, 0, 7); x.fill(); x.fillStyle = gold; x.beginPath(); x.arc(qx, qy, 18, 0, 7); x.fill(); }
+  } else if (kind === 'kilim') {
+    const cs = [dark, light, acc, bg];
+    for (let r = 0; r < 9; r++) {
+      const y0 = r * H / 9, hh = H / 9;
+      x.fillStyle = cs[r % cs.length]; x.beginPath(); x.moveTo(0, y0 + hh);
+      for (let k = 0; k <= 16; k++) x.lineTo(k * W / 16, y0 + (k % 2 ? 0 : hh * 0.55));
+      x.lineTo(W, y0 + hh); x.fill();
+    }
+  } else if (kind === 'stripe') {
+    for (let i = 0; i < 14; i++) rect(i * W / 14, 0, W / 28, H, i % 3 === 0 ? dark : light);
+  } else if (kind === 'check') {
+    x.globalAlpha = 0.55;
+    for (let i = 0; i < 12; i++) { rect(i * W / 12, 0, W / 24, H, dark); rect(0, i * H / 8.4, W, H / 16.8, dark); }
+    x.globalAlpha = 1;
+  } else if (kind === 'border') {
+    x.lineWidth = 26; x.strokeStyle = dark; x.strokeRect(40, 40, W - 80, H - 80);
+    x.lineWidth = 8; x.strokeStyle = light; x.strokeRect(90, 90, W - 180, H - 180);
+  } else if (kind === 'nordic') {
+    for (let r = 0; r < 6; r++) for (let k = 0; k < 9; k++) {
+      const cx = (k + 0.5) * W / 9, cy = (r + 0.5) * H / 6, s2 = 34;
+      x.fillStyle = (r + k) % 2 ? dark : light;
+      x.beginPath(); x.moveTo(cx, cy - s2); x.lineTo(cx + s2, cy); x.lineTo(cx, cy + s2); x.lineTo(cx - s2, cy); x.fill();
+    }
+    rect(0, 0, W, 22, dark); rect(0, H - 22, W, 22, dark);
+  } else if (kind === 'dots') {
+    x.fillStyle = light;
+    for (let r = 0; r < 9; r++) for (let k = 0; k < 13; k++) { x.beginPath(); x.arc((k + (r % 2) * 0.5) * W / 12.5 + 30, r * H / 8.6 + 30, 18, 0, 7); x.fill(); }
+  }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  rugCache.set(key, tex);
+  return tex;
+}
+
 // ネームプレートの文字
 const nameTexCache = new Map();
 function nameTexture(name) {
@@ -982,12 +1107,21 @@ function wallMonitor(t, W, H) {
   return { group: g, surfaces: [face('screen', W, H, 0, 0, 0.02 + d + 0.0012, { label: '画面', hires: true })] };
 }
 
-function frame(t, W, H) {
+function frame(t, W, H, props = {}) {
   const m = M(t), g = group();
   const b = 0.045, d = 0.035;
+  // 「フレームを写真に合わせる」：長い辺はそのままで、内側の縦横比を写真に合わせる
+  const ph = props.photo;
+  if (ph && ph.fit === 'frame' && ph.aspect) {
+    const L = Math.max(W, H) - 2 * b;
+    let wi = L, hi = L;
+    if (ph.aspect >= 1) hi = L / ph.aspect; else wi = L * ph.aspect;
+    W = wi + 2 * b; H = hi + 2 * b;
+  }
   g.add(box(W, b, d, m, 0, H / 2 - b / 2, d / 2), box(W, b, d, m, 0, -H / 2 + b / 2, d / 2));
   g.add(box(b, H - 2 * b, d, m, -W / 2 + b / 2, 0, d / 2), box(b, H - 2 * b, d, m, W / 2 - b / 2, 0, d / 2));
   g.add(box(W - 2 * b + 0.002, H - 2 * b + 0.002, 0.012, M(0xfdfdfb), 0, 0, 0.006));
+  if (ph) g.add(photoPlane(ph, W - 2 * b, H - 2 * b, 0, 0, 0.0124));
   return { group: g, surfaces: [face('front', W - 2 * b, H - 2 * b, 0, 0, 0.0121, { label: '額の中' })] };
 }
 
@@ -1193,8 +1327,9 @@ export const CATALOG = [
   { id: 'candle', name: 'キャンドル', mount: 'small', tone: 'white', note: 'タップで点灯・消灯' },
   { id: 'succulent', name: '小さな植物', mount: 'small', tone: 'white' },
   { id: 'smallbox', name: '小箱', mount: 'small', tone: 'oak', note: 'ふたが開く・中に入れられる' },
-  { id: 'orb', name: '球のオブジェ', mount: 'small', tone: 'gray' },
-  { id: 'crystal', name: '水晶玉', mount: 'small', tone: 'walnut' },
+  // 球のオブジェはカタログから外した（以前の宮殿を開くためだけに残す）
+  { id: 'orb', name: '球のオブジェ', mount: 'small', tone: 'gray', hidden: true },
+  { id: 'crystal', name: '水晶玉', mount: 'small', tone: 'walnut', note: 'タップすると宮殿が映る' },
   { id: 'notebook', name: 'ノート', mount: 'small', tone: 'navy', tones: NOTE_TONE_KEYS, note: '長い文章を書ける・本棚にしまえる' },
   { id: 'diary', name: '日記帳', mount: 'small', tone: 'wine', tones: NOTE_TONE_KEYS, note: '長い文章を書ける・本棚にしまえる' },
   { id: 'techo', name: '手帳', mount: 'small', tone: 'ink', tones: NOTE_TONE_KEYS, note: '長い文章を書ける・本棚にしまえる' },

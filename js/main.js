@@ -12,6 +12,7 @@ import { XRMode } from './xr.js';
 import { MusicManager, TRACKS } from './music.js';
 import { NotesUI } from './notes.js';
 import { EggTimers } from './timer.js';
+import { CrystalBalls } from './crystal.js';
 import { TitleLogo } from './logo.js';
 import { Monitors } from './monitors.js';
 import { applyVolumes } from './audio.js';
@@ -44,6 +45,7 @@ class App {
     this.music = new MusicManager(this);
     this.notes = new NotesUI(this);
     this.timers = new EggTimers(this);
+    this.crystals = new CrystalBalls(this);
     this.monitors = new Monitors(this);
     this.history.onChange = () => this.ui.updateUndo();
 
@@ -103,6 +105,7 @@ class App {
       this.music.update();
       this.monitors.update(dt);
       this.timers.update();
+      this.crystals.update(dt);
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
       this.renderer.render(this.world.scene, this.camera);
       this.photo.afterRender();
@@ -191,6 +194,7 @@ class App {
 
   leaveGame() {
     this.exitThink(true);
+    this.crystals.clear();
     this.music.stopAll();
     this.photo.exit();
     this.xr.exit();

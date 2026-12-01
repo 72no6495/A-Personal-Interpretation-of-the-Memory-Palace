@@ -2,7 +2,7 @@ import * as THREE from './lib/three.module.min.js';
 // 画面・HUD・パネル・モーダル
 import { settings, saveSettings, resetSettings, isTouchDevice } from './settings.js';
 import { PEN_COLORS, SHAPES, FONTS, TOOL_ORDER, TOOL_INFO } from './tools.js';
-import { CATALOG, TONES, TONE_KEYS, MOUNT_NAMES, CATALOG_TABS, tabOf, PRIM_DIMS, primDims, currentMonth, tonesFor } from './furniture.js';
+import { CATALOG, TONES, TONE_KEYS, MOUNT_NAMES, CATALOG_TABS, tabOf, PRIM_DIMS, primDims, currentMonth, tonesFor, RUG_PATTERNS } from './furniture.js';
 import { isNoteType } from './notes.js';
 import { BIRD_COLORS, BIRD_KINDS, BIRD_ROWS, BIRD_DEFAULT, BirdEditor, randomLook, hexOf } from './bird.js';
 import { TRACKS } from './music.js';
@@ -661,6 +661,19 @@ export class UI {
         }
         sep();
         const world = this.app.world;
+        // 位置の微調整（画面で見た向きに動く）
+        { const st2 = tools.state, mv = (sx, sy) => () => tools.nudgeSelected(sx, sy);
+          group(label('位置'), chip('←', false, mv(-1, 0)), chip('→', false, mv(1, 0)), chip('↑', false, mv(0, 1)), chip('↓', false, mv(0, -1)),
+            chip(st2.nudgeStep >= 0.05 ? '5cm' : '1cm', false, () => { st2.nudgeStep = st2.nudgeStep >= 0.05 ? 0.01 : 0.05; this.updateToolPanel(); })); }
+        // ネームプレートの文字・額縁の写真・ラグの柄
+        if (o.kind === 'furniture' && o.type === 'nameplate') group(chip(o.state.plateText ? '文字を変える' : '文字を入れる', false, () => tools.setPlateText(o)), o.state.plateText ? chip('文字を消す', false, () => tools.setPose(o, { plateText: null }, true)) : null);
+        if (o.kind === 'furniture' && ['frameS', 'frameP', 'frameL', 'photostand'].includes(o.type)) {
+          const ph = o.state.photo;
+          group(chip(ph ? '写真を変える' : '写真を選ぶ', !ph, () => tools.choosePhoto(o)));
+          if (ph) group(label('合わせ方'), chip('フィット', ph.fit === 'cover', () => tools.setPhotoFit(o, 'cover')), chip('全体を中央に', ph.fit === 'contain', () => tools.setPhotoFit(o, 'contain')),
+            chip('フレームを写真に合わせる', ph.fit === 'frame', () => tools.setPhotoFit(o, 'frame')), chip('写真を外す', false, () => tools.removePhoto(o)));
+        }
+        if (o.kind === 'furniture' && o.type === 'rug') group(label('柄'), ...Object.entries(RUG_PATTERNS).map(([k, n]) => chip(n, (o.state.pattern || 'plain') === k, () => tools.setRugPattern(o, k))));
         // 角度・高さ（空中に固定）、オブジェクトの寸法
         if (o.kind === 'furniture') {
           const deg = v => Math.round((v || 0) * 180 / Math.PI) + '°';
@@ -672,9 +685,8 @@ export class UI {
           if (o.state.tiltX || o.state.tiltY || o.state.lift) group(chip('水平・元の高さに戻す', false, () => tools.resetPoseSelected()));
           if (PRIM_DIMS[o.type]) {
             const dm = primDims(o.type, o.state), use = PRIM_DIMS[o.type].use;
-            const names = { w: o.type === 'rod' || o.type === 'cylinder' || o.type === 'cone' || o.type === 'ring' ? '太さ' : '幅', h: o.type === 'rod' ? '長さ' : o.type === 'plank' || o.type === 'ring' ? '厚み' : '高さ', d: '奥行' };
-            if (o.type === 'ring') names.w = '直径';
-            for (const k of use) group(label(names[k]), chip('−', false, () => tools.resizeSelected(k, -1)), el('span', 'tp-val', Math.round(dm[k] * 1000) / 10 + 'cm'), chip('＋', false, () => tools.resizeSelected(k, 1)));
+            const names = primDimNames(o.type);
+            for (const k of use) group(label(names[k]), chip('−', false, () => tools.resizeSelected(k, -1)), el('span', 'tp-val', fmtCm(dm[k])), chip('＋', false, () => tools.resizeSelected(k, 1)));
           }
           sep();
         }
@@ -758,6 +770,18 @@ export class UI {
       const rl = document.createElement('button'); rl.className = 'chip'; rl.textContent = '回転'; rl.title = 'R / 右クリック / ホイール';
       rl.onclick = () => ft.rotate(1);
       tabs.appendChild(rl);
+      // オブジェクトは置く前に寸法を決められる（置いたら初期値に戻る）
+      if (PRIM_DIMS[st.furnitureType]) {
+        const dm = primDims(st.furnitureType, { dims: st.primDims[st.furnitureType] || {} }), use = PRIM_DIMS[st.furnitureType].use;
+        const names = primDimNames(st.furnitureType);
+        for (const k of use) {
+          const s3 = document.createElement('div'); s3.className = 'tp-sep'; tabs.appendChild(s3);
+          const lb = document.createElement('span'); lb.className = 'tp-label'; lb.textContent = names[k]; tabs.appendChild(lb);
+          const mk = (t, d) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = t; b.onclick = () => ft.resizeBefore(k, d); return b; };
+          const val = document.createElement('span'); val.className = 'tp-val'; val.textContent = fmtCm(dm[k]);
+          tabs.append(mk('−', -1), val, mk('＋', 1));
+        }
+      }
       // 照準（画面の中心）の位置に置く（スマホ・PC）
       const pl = document.createElement('button'); pl.className = 'chip on'; pl.textContent = '照準の位置に置く' + (isTouchDevice || !labelOf('place', 1) ? '' : `（${labelOf('place', 1)}）`);
       pl.onclick = () => { ft.hover({ x: 0, y: 0 }); ft.place(); };
@@ -1081,3 +1105,11 @@ function formatDate(t) {
   const d = new Date(t);
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
+
+// オブジェクトの寸法の呼び名
+function primDimNames(type) {
+  const n = { w: ['rod', 'cylinder', 'cone'].includes(type) ? '太さ' : '幅', h: type === 'rod' ? '長さ' : ['plank', 'ring'].includes(type) ? '厚み' : '高さ', d: '奥行' };
+  if (type === 'ring') n.w = '直径';
+  return n;
+}
+function fmtCm(m) { return m >= 1 ? (Math.round(m * 100) / 100) + 'm' : (Math.round(m * 1000) / 10) + 'cm'; }
