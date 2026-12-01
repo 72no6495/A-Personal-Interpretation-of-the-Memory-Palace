@@ -646,14 +646,30 @@ const BUILDERS = {
       const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0205, 0.003, 8, 28), bandM); rim.rotation.x = Math.PI / 2; rim.position.y = 0.0075; hat.add(rim);
       hat.add(sphere(0.0062, white, 0, 0.0245, 0, 12));
     } else if (look.hat === 'crown') {
-      const gold = M(0xe2b33a, { side: THREE.DoubleSide });
-      hat.position.y = 0.014;
-      hat.add(new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0125, 0.012, 20, 1, true), gold));
-      for (let k = 0; k < 5; k++) {
-        const ang = k / 5 * Math.PI * 2;
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.0034, 0.008, 6), gold); tip.position.set(Math.sin(ang) * 0.0128, 0.0095, Math.cos(ang) * 0.0128); hat.add(tip);
-        hat.add(sphere(0.0016, M(k % 2 ? 0x3f6fd8 : 0xd8473f), Math.sin(ang) * 0.0135, 0.0005, Math.cos(ang) * 0.0135, 8));
+      // 王冠：頭にのせる金の輪＋宝石、真珠をのせた8つの先、赤いビロード、2本のアーチ、十字つきの宝珠
+      const gold = M(0xe8b830, { side: THREE.DoubleSide, emissive: 0x3a2500, emissiveIntensity: 0.35 });
+      const crown = new THREE.Group(); crown.position.y = 0.002; crown.rotation.z = 0.08; hat.add(crown);
+      const R = 0.0138, H = 0.011;
+      crown.add(new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.97, H, 32, 1, true), gold));
+      for (const y of [-H / 2, H / 2]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.0011, 6, 32), gold); rim.rotation.x = Math.PI / 2; rim.position.y = y; crown.add(rim); }
+      // 赤いビロードの帽子
+      const velvet = new THREE.Mesh(new THREE.SphereGeometry(R * 0.93, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), M(0x9e1b2c)); velvet.scale.y = 0.85; velvet.position.y = H / 2 - 0.001; crown.add(velvet);
+      // 先：真珠をのせた8本
+      for (let k = 0; k < 8; k++) {
+        const ang = k / 8 * Math.PI * 2, big = k % 2 === 0, h = big ? 0.0095 : 0.0062;
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.0029, h, 4), gold); tip.position.set(Math.sin(ang) * R, H / 2 + h / 2, Math.cos(ang) * R); tip.rotation.y = ang; crown.add(tip);
+        crown.add(sphere(big ? 0.0016 : 0.0012, M(0xfbf6ea), Math.sin(ang) * R, H / 2 + h + 0.0008, Math.cos(ang) * R, 8));
+        // 輪の宝石（赤・青・緑をくり返す）
+        const gem = sphere(0.0019, M([0xd0243a, 0x2a5fd8, 0x1f9a5a][k % 3], { emissive: [0x400008, 0x081a40, 0x05301a][k % 3], emissiveIntensity: 0.6 }), Math.sin(ang + Math.PI / 8) * (R + 0.0006), 0, Math.cos(ang + Math.PI / 8) * (R + 0.0006), 10);
+        crown.add(gem);
       }
+      // 正面の大きな宝石
+      const front = sphere(0.0026, M(0xd0243a, { emissive: 0x500010, emissiveIntensity: 0.7 }), 0, 0, R + 0.0012, 12); front.scale.z = 0.6; crown.add(front);
+      // 2本のアーチと、十字つきの宝珠
+      for (const ry of [0, Math.PI / 2]) { const arch = new THREE.Mesh(new THREE.TorusGeometry(R * 0.95, 0.0009, 6, 24, Math.PI), gold); arch.rotation.y = ry; arch.position.y = H / 2; arch.scale.y = 0.95; crown.add(arch); }
+      const top = H / 2 + R * 0.9;
+      crown.add(sphere(0.0026, gold, 0, top + 0.002, 0, 12));
+      crown.add(box(0.0012, 0.006, 0.0012, gold, 0, top + 0.0068, 0), box(0.0038, 0.0012, 0.0012, gold, 0, top + 0.0074, 0));
     }
     // 飾り
     if (look.extra === 'bowtie') {
