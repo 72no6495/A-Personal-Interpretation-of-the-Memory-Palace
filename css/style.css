@@ -377,3 +377,16 @@ body.touch .tool-btn span { white-space: nowrap; font-size: 10px; letter-spacing
 .shelf-book small { font-size: 9px; opacity: .75; writing-mode: vertical-rl; }
 @media (max-height: 520px) { .note-page { height: 58vh; } .modal.note-modal { padding: 12px 14px; } .modal.note-editor textarea { height: 30vh; } }
 @media (max-width: 520px) { .modal.note-editor textarea { height: 30vh; } }
+
+/* ---------- 水飲み鳥の見た目 ---------- */
+.modal.bird-modal { width: min(520px, 100%); }
+.bird-preview { display: flex; justify-content: center; margin: 4px 0 6px; }
+.bird-preview img { width: 180px; height: 180px; border-radius: 16px; background: #fff; border: 1px solid var(--line); }
+.bird-rows { display: flex; flex-direction: column; gap: 8px; }
+.bird-row { display: flex; align-items: flex-start; gap: 10px; }
+.bird-label { flex: 0 0 64px; font-size: 12.5px; color: var(--sub); padding-top: 6px; }
+.bird-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.bird-opts .tone { width: 26px; height: 26px; }
+@media (max-height: 640px) { .bird-preview img { width: 120px; height: 120px; } }
+.modal.bird-modal { padding-bottom: 0; }
+.bird-modal .row { position: sticky; bottom: 0; background: #fff; margin: 10px -20px 0; padding: 10px 20px 14px; border-top: 1px solid var(--line); }

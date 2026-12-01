@@ -11,6 +11,8 @@ import { disableRaycast } from './world.js';
 import { PEN_COLORS } from './tools.js';
 import { CATALOG, MOUNT_NAMES } from './furniture.js';
 import { TRACKS } from './music.js';
+import { BIRD_COLORS, BIRD_KINDS, BIRD_ROWS, BIRD_DEFAULT, BirdEditor, randomLook, hexOf } from './bird.js';
+import { TONES, TONE_KEYS } from './furniture.js';
 import { drawPage, pageCount, isNoteType, NOTE_TONES, CASE_CAPACITY } from './notes.js';
 
 const VR_TOOLS = ['hand', 'pen', 'eraser', 'text', 'image', 'furniture'];
@@ -598,6 +600,32 @@ export class XRMode {
     B(36, 80, 340, 481, '', () => { this.mode = 'notezoom'; }, { ghost: true });
   }
 
+  // 水飲み鳥の見た目（変えるとすぐ反映）
+  drawBird(x, B, font) {
+    const ed = this.birdEd;
+    if (!ed || !this.app.world.furniture.has(ed.furn.id)) { this.mode = 'main'; return; }
+    const look = ed.look, furn = ed.furn;
+    x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 32px ${font}`; x.fillText('水飲み鳥の見た目', 36, 110);
+    const rows = BIRD_ROWS.filter(([k]) => !(k === 'hatColor' && (look.hat === 'none' || look.hat === 'crown')));
+    const y0 = 140, rh = 60;
+    const all = [...rows, ['tone', '台', 'tone']];
+    all.forEach(([k, label, type], i) => {
+      const y = y0 + i * rh;
+      x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `400 24px ${font}`; x.fillText(label, 40, y + 26);
+      const entries = type === 'color' ? Object.keys(BIRD_COLORS[k]) : type === 'kind' ? Object.keys(BIRD_KINDS[k]) : TONE_KEYS;
+      const bw = type === 'kind' ? Math.min(150, Math.floor(830 / entries.length) - 8) : 72;
+      entries.forEach((v, j) => {
+        const on = (k === 'tone' ? furn.tone : look[k]) === v;
+        const set = () => ed.set(k, v);
+        if (type === 'kind') B(170 + j * (bw + 8), y, bw, 52, BIRD_KINDS[k][v], set, { on, small: true });
+        else B(170 + j * 80, y, bw, 52, '', set, { on, color: type === 'tone' ? '#' + TONES[v].color.toString(16).padStart(6, '0') : hexOf(k, v) });
+      });
+    });
+    B(36, 660, 300, 80, 'おまかせ', () => ed.setAll(randomLook(), TONE_KEYS[Math.floor(Math.random() * TONE_KEYS.length)]));
+    B(348, 660, 300, 80, '最初の見た目', () => ed.setAll({ ...BIRD_DEFAULT }, 'oak'));
+    B(660, 660, 328, 80, '決定', () => { ed.finish(); this.birdEd = null; this.mode = 'main'; }, { primary: true });
+  }
+
   // パレットいっぱいにページを出す
   drawNoteZoom(x, B, font) {
     const n = this.app.notes.resolve(this.noteRef);
@@ -684,6 +712,8 @@ export class XRMode {
       this.drawSettings(x, B, font);
     } else if (this.mode === 'note') {
       this.drawNote(x, B, font);
+    } else if (this.mode === 'bird') {
+      this.drawBird(x, B, font);
     } else if (this.mode === 'notezoom') {
       this.drawNoteZoom(x, B, font);
     } else if (this.mode === 'shelf') {
@@ -774,6 +804,7 @@ export class XRMode {
           if (o.kind === 'furniture' && w.isOpenable(o)) add(w.anyOpen(o) ? '閉める' : '開ける', () => { const op = w.anyOpen(o); w.setAllOpen(o, !op); (op ? sfx.closeDrawer : sfx.openDrawer).call(sfx); app.markDirty(); });
           if (o.kind === 'furniture' && w.hasLight(o)) add(o.state.light !== false ? '消灯' : '点灯', () => { w.setLight(o, o.state.light === false); app.markDirty(); });
           if (app.monitors.isMonitor(o)) add('次の画面', () => app.monitors.next(o), 180);
+          if (o.kind === 'furniture' && o.type === 'drinkingbird') add('見た目', () => { this.birdEd = new BirdEditor(app, o); this.mode = 'bird'; }, 150);
           if (o.kind === 'furniture' && o.type === 'gramophone') {
             const playing = app.music.isPlaying(o) ? o.state.track : null;
             TRACKS.forEach((tr, k) => B(36 + k * 192, cy + 200, 180, 84, tr.name, () => app.music.play(o, tr.id), { on: playing === tr.id }));

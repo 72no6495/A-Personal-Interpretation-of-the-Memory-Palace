@@ -527,25 +527,27 @@ class App {
   }
 
   // ---------- 家具のサムネイル ----------
-  renderThumb(type) {
+  // 家具の小さな画像（カタログ・見た目の調整のプレビュー）
+  renderThumb(type, opts = {}) {
     const def = CATALOG_BY_ID[type];
+    const SIZE = opts.size || 140;
     if (!this._thumb) {
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0xffffff);
       scene.add(new THREE.HemisphereLight(0xffffff, 0xdedede, 2.4));
       const d = new THREE.DirectionalLight(0xffffff, 1.2); d.position.set(2, 3, 4); scene.add(d);
       const cam = new THREE.PerspectiveCamera(28, 1, 0.01, 50);
-      const out = document.createElement('canvas'); out.width = out.height = 140;
-      this._thumb = { scene, cam, out };
+      this._thumb = { scene, cam };
     }
-    const { scene, cam, out } = this._thumb;
-    const built = buildModel(type, def.tone);
+    const { scene, cam } = this._thumb;
+    const out = document.createElement('canvas'); out.width = out.height = SIZE;
+    const built = buildModel(type, opts.tone || def.tone, opts.props || {});
     const g = built.group;
     scene.add(g);
     const box = new THREE.Box3().setFromObject(g);
     const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-    const r = Math.max(size.x, size.y, size.z) * 0.62 + 0.01;
-    const dir = def.mount === 'wall' ? new THREE.Vector3(0.45, 0.15, 1) : def.mount === 'ceiling' ? new THREE.Vector3(0.9, -0.35, 1.3) : new THREE.Vector3(1, 0.75, 1.5);
+    const r = Math.max(size.x, size.y, size.z) * (opts.fit || 0.62) + 0.01;
+    const dir = opts.dir ? opts.dir.clone() : def.mount === 'wall' ? new THREE.Vector3(0.45, 0.15, 1) : def.mount === 'ceiling' ? new THREE.Vector3(0.9, -0.35, 1.3) : new THREE.Vector3(1, 0.75, 1.5);
     dir.normalize();
     const dist = r / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     cam.position.copy(center).addScaledVector(dir, dist);
@@ -554,15 +556,15 @@ class App {
 
     const R = this.renderer;
     const pr = R.getPixelRatio();
-    const S = Math.round(140 / pr);
+    const S = Math.round(SIZE / pr);
     R.setScissorTest(true);
     R.setViewport(0, 0, S, S);
     R.setScissor(0, 0, S, S);
     R.render(scene, cam);
     const ctx = out.getContext('2d');
-    ctx.clearRect(0, 0, 140, 140);
+    ctx.clearRect(0, 0, SIZE, SIZE);
     const px = Math.round(S * pr);
-    ctx.drawImage(R.domElement, 0, R.domElement.height - px, px, px, 0, 0, 140, 140);
+    ctx.drawImage(R.domElement, 0, R.domElement.height - px, px, px, 0, 0, SIZE, SIZE);
     R.setScissorTest(false);
     const size2 = R.getSize(new THREE.Vector2());
     R.setViewport(0, 0, size2.x, size2.y);

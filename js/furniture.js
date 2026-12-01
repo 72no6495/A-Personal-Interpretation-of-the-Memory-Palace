@@ -4,6 +4,7 @@
 //   wall:  Y が上、Z が壁から手前、原点は壁との接点
 //   ceiling: 原点は天井との接点、物体は -Y 方向へ下がる
 import * as THREE from './lib/three.module.min.js';
+import { birdLook, colorOf } from './bird.js';
 import { NOTE_KINDS, NOTE_TONES, NOTE_TONE_KEYS, CASE_CAPACITY, coverTexture, pageTexture, spineTexture } from './notes.js';
 
 export const TONES = {
@@ -555,10 +556,14 @@ const BUILDERS = {
   },
 
   // 水飲み鳥：ゆっくり前後に揺れ、ときどき深くお辞儀して水を飲み、また起き上がる
-  drinkingbird(t) {
+  drinkingbird(t, props = {}) {
+    const look = birdLook(props);
     const stand = M(t), g = group();
-    const red = M(0xd8473f), liquid = M(0xc9322c, { transparent: true, opacity: 0.85 });
-    const black = M(0x1e1e20), white = M(0xffffff), beakM = M(0xf2b632), brass = M(0xc9a35a);
+    const headM = M(colorOf('head', look.head)), liquid = M(colorOf('liquid', look.liquid), { transparent: true, opacity: 0.85 });
+    const black = M(0x1e1e20), white = M(0xffffff), beakM = M(colorOf('beak', look.beak)), brass = M(0xc9a35a);
+    const hatC = colorOf('hatColor', look.hatColor), hatM = M(hatC);
+    // 帽子のリボンは帽子と違う色に
+    const bandM = M(look.hatColor === 'red' ? 0x1e1e20 : look.hatColor === 'white' ? 0x2d3b5c : 0xb3302a);
     // 台と脚
     g.add(box(0.09, 0.008, 0.06, stand, 0, 0.004, 0));
     for (const sx of [-1, 1]) {
@@ -567,29 +572,87 @@ const BUILDERS = {
     g.add(box(0.07, 0.004, 0.004, brass, 0, 0.122, 0)); // 支点の軸
     // 揺れる本体（支点まわりに回る）
     const body = new THREE.Group(); body.position.set(0, 0.122, 0); g.add(body);
-    // 下の球（赤い液体）とガラス管
+    // 下の球（色の付いた液体）とガラス管
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 24, 16), liquid); bulb.position.y = -0.07; body.add(bulb);
     const bulbGlass = new THREE.Mesh(new THREE.SphereGeometry(0.0235, 24, 16), glassMaterial()); bulbGlass.position.y = -0.07; bulbGlass.renderOrder = 2; body.add(bulbGlass);
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.16, 12), glassMaterial()); tube.position.y = 0.01; tube.renderOrder = 2; body.add(tube);
     const level = cyl(0.0038, 0.0038, 0.07, liquid, 0, -0.035, 0, 10); body.add(level);
-    // 頭（赤いフェルト）
+    // 頭（フェルト）
     const head = new THREE.Group(); head.position.y = 0.105; body.add(head);
-    head.add(sphere(0.022, red, 0, 0, 0, 24));
+    head.add(sphere(0.022, headM, 0, 0, 0, 24));
     // くちばし
     const beak = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.034, 14), beakM);
     beak.rotation.x = Math.PI / 2; beak.position.set(0, -0.004, 0.034); head.add(beak);
-    // 目（白目と黒目、少し外側を向く）
+    // 目
     for (const sx of [-1, 1]) {
       const eye = new THREE.Group(); eye.position.set(sx * 0.0108, 0.006, 0.0172); eye.rotation.y = sx * 0.42; head.add(eye);
-      eye.add(sphere(0.0078, white, 0, 0, 0, 18));
-      eye.add(sphere(0.0039, black, 0, 0.0004, 0.0058, 14));
-      eye.add(sphere(0.0012, white, 0.0013, 0.0019, 0.0092, 8)); // ハイライト
+      if (look.eyes === 'round' || look.eyes === 'sleepy') {
+        eye.add(sphere(0.0078, white, 0, 0, 0, 18));
+        eye.add(sphere(0.0039, black, 0, look.eyes === 'sleepy' ? -0.0012 : 0.0004, 0.0058, 14));
+        if (look.eyes === 'round') eye.add(sphere(0.0012, white, 0.0013, 0.0019, 0.0092, 8)); // ハイライト
+        else { // 上半分を覆うまぶた
+          const lid = new THREE.Mesh(new THREE.SphereGeometry(0.0083, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), headM);
+          lid.rotation.x = 0.5; eye.add(lid);
+        }
+      } else if (look.eyes === 'smile') { // 閉じた目（∩ の形）
+        const arc = new THREE.Mesh(new THREE.TorusGeometry(0.0042, 0.0011, 6, 14, Math.PI), black);
+        arc.position.set(0, -0.001, 0.0035); eye.add(arc);
+      } else if (look.eyes === 'dot') {
+        eye.add(sphere(0.0034, black, 0, 0, 0.002, 12));
+        eye.add(sphere(0.0009, white, 0.0011, 0.0012, 0.0051, 6));
+      } else if (look.eyes === 'shades') {
+        const lens = cyl(0.0085, 0.0085, 0.002, M(0x18181a), 0, 0, 0.0055, 20); lens.rotation.x = Math.PI / 2; eye.add(lens);
+      }
     }
-    // シルクハット（つば・帽子・リボン）
+    if (look.eyes === 'shades') head.add(box(0.012, 0.0018, 0.002, M(0x18181a), 0, 0.007, 0.0225));
+    // 帽子
     const hat = new THREE.Group(); hat.position.y = 0.019; hat.rotation.z = -0.08; head.add(hat);
-    hat.add(cyl(0.025, 0.025, 0.003, black, 0, 0.0015, 0, 28));
-    hat.add(cyl(0.0145, 0.0155, 0.026, black, 0, 0.016, 0, 24));
-    hat.add(cyl(0.0157, 0.0158, 0.005, M(0xb3302a), 0, 0.0055, 0, 24));
+    if (look.hat === 'top') {
+      hat.add(cyl(0.025, 0.025, 0.003, hatM, 0, 0.0015, 0, 28));
+      hat.add(cyl(0.0145, 0.0155, 0.026, hatM, 0, 0.016, 0, 24));
+      hat.add(cyl(0.0157, 0.0158, 0.005, bandM, 0, 0.0055, 0, 24));
+    } else if (look.hat === 'bowler') {
+      hat.add(cyl(0.022, 0.022, 0.0025, hatM, 0, 0.0012, 0, 28));
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.0158, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), hatM); dome.scale.y = 1.05; dome.position.y = 0.002; hat.add(dome);
+      hat.add(cyl(0.0161, 0.0161, 0.004, bandM, 0, 0.004, 0, 24));
+    } else if (look.hat === 'beret') {
+      hat.rotation.z = -0.32; hat.position.set(0.003, 0.012, 0);
+      const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.023, 24, 12), hatM); b2.scale.y = 0.32; b2.position.y = 0.004; hat.add(b2);
+      hat.add(cyl(0.0015, 0.0015, 0.005, hatM, 0, 0.0115, 0, 6));
+    } else if (look.hat === 'straw') {
+      const straw = M(0xe3c77a);
+      hat.add(cyl(0.032, 0.032, 0.0018, straw, 0, 0.001, 0, 32));
+      hat.add(cyl(0.0145, 0.0155, 0.013, straw, 0, 0.0075, 0, 24));
+      hat.add(cyl(0.0157, 0.0157, 0.004, hatM, 0, 0.004, 0, 24));
+    } else if (look.hat === 'knit') {
+      hat.rotation.z = -0.05; hat.position.y = 0.004;
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.0232, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), hatM); hat.add(cap);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0205, 0.003, 8, 28), bandM); rim.rotation.x = Math.PI / 2; rim.position.y = 0.0075; hat.add(rim);
+      hat.add(sphere(0.0062, white, 0, 0.0245, 0, 12));
+    } else if (look.hat === 'crown') {
+      const gold = M(0xe2b33a, { side: THREE.DoubleSide });
+      hat.position.y = 0.014;
+      hat.add(new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0125, 0.012, 20, 1, true), gold));
+      for (let k = 0; k < 5; k++) {
+        const ang = k / 5 * Math.PI * 2;
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.0034, 0.008, 6), gold); tip.position.set(Math.sin(ang) * 0.0128, 0.0095, Math.cos(ang) * 0.0128); hat.add(tip);
+        hat.add(sphere(0.0016, M(k % 2 ? 0x3f6fd8 : 0xd8473f), Math.sin(ang) * 0.0135, 0.0005, Math.cos(ang) * 0.0135, 8));
+      }
+    }
+    // 飾り
+    if (look.extra === 'bowtie') {
+      const tie = new THREE.Group(); tie.position.set(0, 0.079, 0.0062); body.add(tie);
+      for (const sx of [-1, 1]) { const w2 = new THREE.Mesh(new THREE.ConeGeometry(0.0055, 0.011, 4), hatM); w2.rotation.z = sx * Math.PI / 2; w2.position.x = sx * 0.0055; tie.add(w2); }
+      tie.add(sphere(0.0026, hatM, 0, 0, 0.0005, 8));
+    } else if (look.extra === 'scarf') {
+      const sc = M(look.hatColor === 'black' ? 0xb3302a : hatC);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0085, 0.0042, 8, 20), sc); ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; body.add(ring);
+      const tail = box(0.006, 0.026, 0.003, sc, 0.004, 0.068, 0.0105); tail.rotation.z = 0.15; body.add(tail);
+    } else if (look.extra === 'flower') {
+      const fl = new THREE.Group(); fl.position.set(-0.0165, 0.013, 0.006); fl.rotation.set(0.2, -0.6, 0.5); head.add(fl);
+      for (let k = 0; k < 5; k++) { const ang = k / 5 * Math.PI * 2; fl.add(sphere(0.0034, M(0xf3a7bd), Math.cos(ang) * 0.0042, Math.sin(ang) * 0.0042, 0, 10)); }
+      fl.add(sphere(0.0026, M(0xf2c94c), 0, 0, 0.0012, 10));
+    }
     // セットのコップ：深くお辞儀したとき、くちばしの先がちょうどコップの中に入る位置
     const cup = waterGlass(); cup.position.set(0, 0, 0.108); g.add(cup);
     g.userData.birdBody = body;
@@ -925,7 +988,7 @@ export const CATALOG = [
   { id: 'sign', name: '吊り看板', mount: 'ceiling', tone: 'oak', note: '両面に描ける' },
 
   { id: 'gramophone', name: 'グラモフォン', mount: 'small', tone: 'walnut', note: '音楽を再生できる' },
-  { id: 'drinkingbird', name: '水飲み鳥', mount: 'small', tone: 'oak', note: 'コップとセット・ずっと動いている' },
+  { id: 'drinkingbird', name: '水飲み鳥', mount: 'small', tone: 'oak', note: 'コップとセット・見た目を変えられる' },
   // 単体のコップは以前の宮殿を開くためだけに残す（カタログには出さない）
   { id: 'glass', name: 'コップ', mount: 'small', tone: 'white', hidden: true },
   { id: 'vase', name: '花瓶', mount: 'small', tone: 'white' },
