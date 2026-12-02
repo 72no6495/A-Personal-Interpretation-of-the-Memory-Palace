@@ -97,9 +97,9 @@ export class Addons {
     const need = (data && Array.isArray(data.addons)) ? data.addons : [];
     if (!need.length) return;
     const names = need.map(a => `「${a.name || a.id}」`).join('・');
-    if (!this.devOn) throw new Error(`この宮殿はアドオン ${names} を使っています。設定の「開発者オプション」をオンにして、アドオンを追加してから読み込んでください`);
+    if (!this.devOn) throw new Error(`この宮殿はアドオン ${names} を使っています。設定の「開発者オプション」をオンにして、タイトル画面の「アドオン（開発者オプション）」から同じアドオンを追加してから読み込んでください`);
     const missing = need.filter(a => !this.has(a.id));
-    if (missing.length) throw new Error(`アドオン ${missing.map(a => `「${a.name || a.id}」`).join('・')} がこのサイトに追加されていません。USB の穴の「アドオンを追加する」から同じアドオンを追加してから読み込んでください`);
+    if (missing.length) throw new Error(`アドオン ${missing.map(a => `「${a.name || a.id}」（id：${a.id}）`).join('・')} がこのサイトに追加されていません。タイトル画面の「アドオン（開発者オプション）」の「アドオンを追加する」から同じアドオンを追加してから読み込んでください`);
     const broken = need.filter(a => !this.definition(a.id));
     if (broken.length) throw new Error(`アドオン ${broken.map(a => `「${a.name || a.id}」`).join('・')} のコードにエラーがあるため、読み込めません`);
   }
@@ -288,27 +288,31 @@ export class Addons {
       }
     }
     settings.devOptions = on; saveSettings();
-    this.applyDev(); this.sync();
+    this.applyDev(); this.sync(); this.app.ui.refreshTitleButtons();
     this.app.ui.updateToolPanel();
     return true;
   }
 
   // USB の穴：アドオンを選んで差し込む・抜く・追加する・消す
+  // タイトル画面の「アドオン」：宮殿の外で、アドオンを追加・消す・書き出す（ほかのブラウザのバックアップを読み込む準備に）
+  openManager() { this.openPort(null); }
+
+  // port があれば USB の穴の画面（差し込む・抜くもできる）、なければアドオンの管理（タイトル画面から）
   openPort(port) {
     if (this.app.xr.active) { this.app.xr.notify('アドオンの画面は、VR を終えてから開いてください'); return; }
-    if (!this.devOn) { this.app.ui.toast('USB の穴を使うには、設定の「開発者オプション」をオンにしてください', 3000); return; }
-    let sel = port.state.addon || 'jump';
+    if (!this.devOn) { this.app.ui.toast('アドオンを使うには、設定の「開発者オプション」をオンにしてください', 3000); return; }
+    let sel = (port && port.state.addon) || 'jump';
     sfx.open();
     this.app.ui.openModal((box, close) => {
       const render = () => {
-        if (!this.app.world || !this.app.world.furniture.has(port.id)) { close(); return; }
-        const plugged = port.state.addon;
-        box.innerHTML = `<div class="note-head"><h3>USB の穴（アドオン）</h3><button class="icon-btn note-x" aria-label="閉じる">✕</button></div>
-          <p class="addon-note">アドオンを選んで「差し込む」と、この宮殿でその機能が使えるようになります。<b>アドオンは実験的な機能で、正常に動作しない場合があります。</b></p>
+        if (port && (!this.app.world || !this.app.world.furniture.has(port.id))) { close(); return; }
+        const plugged = port ? port.state.addon : null;
+        box.innerHTML = `<div class="note-head"><h3>${port ? 'USB の穴（アドオン）' : 'アドオン'}</h3><button class="icon-btn note-x" aria-label="閉じる">✕</button></div>
+          <p class="addon-note">${port ? 'アドオンを選んで「差し込む」と、この宮殿でその機能が使えるようになります。' : 'このブラウザに追加しているアドオンです。ほかのブラウザで作ったアドオン入りの宮殿（バックアップ）を読み込むときは、先にここで同じアドオンを追加してください。宮殿の中で使うときは、壁に「USB の穴」を置いて差し込みます。'}<b>アドオンは実験的な機能で、正常に動作しない場合があります。</b></p>
           <p class="addon-now"></p>
           <div class="addon-list"></div>
           <div class="addon-actions"></div>`;
-        box.querySelector('.addon-now').textContent = plugged ? `差し込んでいるアドオン：${this.nameOf(plugged)}` : '今は何も差し込んでいません';
+        box.querySelector('.addon-now').textContent = !port ? `追加しているアドオン：${this.custom.length} 個（ほかに標準のアドオンが 2 個）` : plugged ? `差し込んでいるアドオン：${this.nameOf(plugged)}` : '今は何も差し込んでいません';
         const list = box.querySelector('.addon-list');
         for (const d of this.list()) {
           const row = document.createElement('button');
@@ -327,7 +331,7 @@ export class Addons {
         const acts = box.querySelector('.addon-actions');
         const btn = (t, fn, cls = '', dis = false) => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = t; b.disabled = dis; b.onclick = fn; acts.appendChild(b); return b; };
         const selDef = this.definition(sel);
-        btn(plugged === sel ? '差し込み中' : '差し込む', () => {
+        if (port) btn(plugged === sel ? '差し込み中' : '差し込む', () => {
           if (!selDef) { sfx.error(); this.app.ui.toast('このアドオンはコードにエラーがあるため使えません'); return; }
           this.setPlug(port, sel); sfx.paste();
           this.app.ui.toast(`「${selDef.name}」を差し込みました${sel === 'jump' ? '（ジャンプのボタンと J キーが使えます）' : sel === 'palaceEditor' ? '（ドアをタップすると「宮殿のカスタマイズ」が出ます）' : ''}`, 3200);
@@ -342,7 +346,15 @@ export class Addons {
           }
           this.setPlug(port, null); sfx.remove(); render();
         });
-        btn('アドオンを追加する', () => this.openEditor(() => render()));
+        btn('アドオンを追加する', () => this.openEditor(() => render()), port ? '' : 'primary');
+        // 追加したアドオンのコードをファイルに書き出す（ほかのブラウザで追加するときに使う）
+        const rec = this.custom.find(c => c.id === sel);
+        btn('コードを書き出す', () => {
+          const blob = new Blob([rec.code], { type: 'text/javascript' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${rec.id}.addon.js`;
+          document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          sfx.save(); this.app.ui.toast('アドオンのコードを書き出しました。ほかのブラウザでは「アドオンを追加する」→「ファイルから読み込む」で追加できます', 4000);
+        }, '', !rec);
         btn('アドオンを消す', async () => {
           const d = this.list().find(x => x.id === sel);
           if (!d) return;
@@ -371,11 +383,19 @@ export class Addons {
         <p>追加したアドオンが正常に動くとは限りません。アドオンを追加・使用したことで生じた不具合や問題について、開発者は一切の責任を負いません。</p></div>
         <textarea class="input addon-code" spellcheck="false" wrap="off"></textarea>
         <p class="addon-err"></p>
-        <div class="row"><button class="btn" data-a="how">追加の仕方</button><button class="btn" data-a="cancel">やめる</button><button class="btn primary" data-a="ok">追加する</button></div>`;
+        <div class="row"><button class="btn" data-a="file">ファイルから読み込む</button><button class="btn" data-a="how">追加の仕方</button><button class="btn" data-a="cancel">やめる</button><button class="btn primary" data-a="ok">追加する</button></div>`;
       const ta = box.querySelector('textarea'), err = box.querySelector('.addon-err');
       ta.value = TEMPLATE;
       ta.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.value = ta.value.slice(0, s) + '  ' + ta.value.slice(ta.selectionEnd); ta.selectionStart = ta.selectionEnd = s + 2; } e.stopPropagation(); });
       box.querySelector('[data-a=how]').onclick = () => this.openHowTo();
+      // 書き出したアドオンのファイル（.js / .txt）を読み込んで、エディタに入れる
+      box.querySelector('[data-a=file]').onclick = async () => {
+        sfx.click();
+        const f = await this.app.ui.pickFile('.js,.txt,text/javascript,text/plain');
+        if (!f) return;
+        if (f.size > 1024 * 1024) { err.textContent = 'エラー：ファイルが大きすぎます（1MB まで）'; sfx.error(); return; }
+        ta.value = await f.text(); err.textContent = `「${f.name}」を読み込みました。内容を確かめてから「追加する」を押してください`;
+      };
       box.querySelector('[data-a=cancel]').onclick = () => { sfx.click(); close(); };
       box.querySelector('[data-a=ok]').onclick = () => {
         let def;
