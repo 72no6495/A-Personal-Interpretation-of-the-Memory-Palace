@@ -23,6 +23,7 @@ export const ICONS = {
   menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
   undo: svg('<path d="M9 7L4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H12"/>'),
   redo: svg('<path d="M15 7l4.5 4.5L15 16"/><path d="M19 11.5H9.5a5 5 0 0 0 0 10H12"/>'),
+  crouch: svg('<circle cx="12" cy="5" r="2"/><path d="M12 7.5v5l4 1.5v5"/><path d="M12 12.5l-4.5 2.5 2 4"/><path d="M12 9l-3.5 2"/><path d="M4 20.5h16"/>'),
   zoom: svg('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/><path d="M10.5 8v5M8 10.5h5"/>'),
   face: svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="2.2"/>'),
   cursor: svg('<path d="M5 3.5l13 7-5.6 1.6L10 18z"/>'),
@@ -316,6 +317,7 @@ export class UI {
     row('移動速度', null, range('moveSpeed', 0.4, 2, 0.1));
     row('移動スティック', 'スマホ・タブレット。「固定」は左下に常に薄く表示されます', seg('stickMode', [['float', '触った場所'], ['fixed', '固定']]));
     row('足音', null, toggle('footsteps'));
+    row('しゃがむ', `オンにすると、右側の「しゃがむ」ボタンと ${labelOf('crouch', 1) || 'キー'} でしゃがめます。低いところが見やすく、ゆっくり歩きます（VR では自分でしゃがめます）`, toggle('crouch'));
     section('描画');
     row('描画の解像度', '高いほど細かく描けますがメモリを使います（次に宮殿を開いたときに反映）', seg('quality', [['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '最高']]));
     row('手ぶれ補正（初期値）', 'ペンの線をなめらかにします', range('smoothing', 0, 0.9, 0.05, pct));
@@ -357,6 +359,7 @@ export class UI {
 
   applyDisplaySettings() {
     this.$('crosshair').classList.toggle('off', !settings.showCrosshair);
+    this.$('btn-crouch').classList.toggle('hidden', !settings.crouch); // しゃがむボタンは設定でオンにしたときだけ
     this.$('hint').classList.toggle('hidden', !settings.showHints);
   }
 
@@ -401,6 +404,7 @@ export class UI {
     ib('btn-redo', 'redo', () => this.app.redo());
     ib('btn-face', 'face', () => this.app.faceSurface());
     ib('btn-zoom', 'zoom', () => this.app.toggleZoom());
+    ib('btn-crouch', 'crouch', () => this.app.toggleCrouch());
     ib('btn-help', 'help', () => this.toggleHelp());
     ib('btn-fullscreen', 'fullscreen', () => toggleFullscreen(this));
     ib('btn-photo', 'camera', () => this.app.photo.toggle());
@@ -473,6 +477,7 @@ export class UI {
   }
 
   setZoom(on) { this.$('btn-zoom').classList.toggle('on', on); }
+  setCrouch(on) { this.$('btn-crouch').classList.toggle('on', on); }
 
   // ---- スティック ----
   showStick(x, y) {

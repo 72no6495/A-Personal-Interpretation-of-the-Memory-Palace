@@ -83,6 +83,7 @@ class App {
 
   applySettings() {
     applyVolumes();
+    if (!settings.crouch) this.toggleCrouch(false);
     if (this.renderer.xr.isPresenting) return;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.pixelRatio));
     this.resize();
@@ -248,6 +249,7 @@ class App {
     this.exitThink(true);
     this.crystals.clear();
     this.letters.clear();
+    this.toggleCrouch(false);
     this.music.stopAll();
     this.photo.exit();
     this.xr.exit();
@@ -437,6 +439,17 @@ class App {
     const n = t.hit.face.normal.clone().transformDirection(t.hit.object.matrixWorld);
     this.player.faceDirection(n.negate());
     sfx.click();
+  }
+
+  // しゃがむ・立つ（設定でオンにしたときだけ。VR では自分でしゃがめるので使わない）
+  toggleCrouch(force) {
+    const p = this.player;
+    const on = force !== undefined ? !!force : !p.crouch;
+    if (on && (!settings.crouch || !this.inGame || this.xr.active || p.seat)) return;
+    if (p.crouch === on) return;
+    p.crouch = on;
+    this.ui.setCrouch(on);
+    sfx.step();
   }
 
   toggleZoom() {

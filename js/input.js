@@ -383,7 +383,7 @@ export class Input {
     const A = {
       tool_hand: () => t.select('hand'), tool_pen: () => t.select('pen'), tool_eraser: () => t.select('eraser'),
       tool_text: () => t.select('text'), tool_image: () => t.select('image'), tool_furniture: () => t.select('furniture'),
-      think: () => app.enterThink(),
+      think: () => app.enterThink(), crouch: () => app.toggleCrouch(),
       prevTool: () => t.cycle(-1), nextTool: () => t.cycle(1),
       interact: () => {
         // 座っていれば立ち上がる。椅子などを指していれば座る。ほかは手でタップしたのと同じ
