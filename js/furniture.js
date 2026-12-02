@@ -193,6 +193,16 @@ const BUILDERS = {
   plant(t, props = {}) { return { group: buildPlant(t, props.kind), surfaces: [] }; },
   // 小さな鉢（サボテン・多肉植物・お花・盆栽など）
   miniplant(t, props = {}) { return { group: buildMiniPlant(t, props.kind), surfaces: [] }; },
+  // 丸いラグ：描ける面も丸い
+  rugRound(t, props = {}) {
+    const base = t === TONES.white.color ? 0xebe8e2 : t, D = 1.6;
+    const g = group(cyl(D / 2, D / 2, 0.012, M(base), 0, 0.006, 0, 72));
+    if (props.pattern && props.pattern !== 'plain' && ROUND_RUG_PATTERNS[props.pattern]) {
+      const pl = new THREE.Mesh(new THREE.CircleGeometry(D / 2 - 0.01, 72), new THREE.MeshLambertMaterial({ map: roundRugTexture(props.pattern, base) }));
+      pl.rotation.x = -Math.PI / 2; pl.position.y = 0.0127; g.add(pl);
+    }
+    return { group: g, surfaces: [top('top', D - 0.02, D - 0.02, 0.0122, 0, 0, { label: '丸いラグ', round: true })] };
+  },
   rug(t, props = {}) {
     const base = t === TONES.white.color ? 0xebe8e2 : t;
     const g = group(box(2.0, 0.012, 1.4, M(base), 0, 0.006, 0));
@@ -1132,10 +1142,13 @@ function fitTextTexture(text, aspect) {
 }
 
 // ---------- ラグの柄 ----------
+// 丸いラグの柄（丸いラグだけの柄）
+export const ROUND_RUG_PATTERNS = { plain: '無地', mandala: 'マンダラ', rings: '同心円', braid: '編み込み', sun: '太陽', petal: '花びら', rainbow: '虹', compass: 'コンパス' };
 export const RUG_PATTERNS = { plain: '無地', persian: 'ペルシャ', kilim: 'キリム', stripe: 'ストライプ', check: 'チェック', border: '縁取り', nordic: '北欧', dots: '水玉' };
 // 見た目の種類を選べる家具（置く前に家具のパネルで、置いたあとは手ツールで選ぶ）。最初の項目が初期値
 export const VARIANTS = {
   rug: { key: 'pattern', label: '柄', opts: RUG_PATTERNS },
+  rugRound: { key: 'pattern', label: '柄', opts: ROUND_RUG_PATTERNS },
   plant: { key: 'kind', label: '種類', opts: PLANT_KINDS },
   miniplant: { key: 'kind', label: '種類', opts: MINI_KINDS },
 };
@@ -1189,6 +1202,71 @@ function rugTexture(kind, base) {
   } else if (kind === 'dots') {
     x.fillStyle = light;
     for (let r = 0; r < 9; r++) for (let k = 0; k < 13; k++) { x.beginPath(); x.arc((k + (r % 2) * 0.5) * W / 12.5 + 30, r * H / 8.6 + 30, 18, 0, 7); x.fill(); }
+  }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  rugCache.set(key, tex);
+  return tex;
+}
+
+// 丸いラグの柄（正方形のキャンバスの中の円に描く）
+function roundRugTexture(kind, base) {
+  const key = 'round' + kind + base;
+  if (rugCache.has(key)) return rugCache.get(key);
+  const S = 1024, R = S / 2, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d'), col = new THREE.Color(base), hsl = {}; col.getHSL(hsl);
+  const tint = (dl, ds = 0, dh = 0) => '#' + new THREE.Color().setHSL((hsl.h + dh + 1) % 1, Math.min(1, Math.max(0, hsl.s + ds)), Math.min(0.95, Math.max(0.05, hsl.l + dl))).getHexString();
+  const bg = '#' + col.getHexString(), dark = tint(-0.25, 0.1), light = tint(0.22), acc = tint(-0.05, 0.25, 0.5);
+  const circ = (r, fill) => { x.fillStyle = fill; x.beginPath(); x.arc(R, R, r, 0, Math.PI * 2); x.fill(); };
+  x.fillStyle = bg; x.fillRect(0, 0, S, S);
+  if (kind === 'mandala') {
+    // 決まった配色のマンダラ
+    const ink = '#2b3a67', rose = '#c4566b', gold = '#d6a743', cream = '#f3e9d2', teal = '#3f8f8a';
+    circ(R, ink); circ(R - 22, cream);
+    for (const [n, r0, r1, c2] of [[24, 470, 380, rose], [16, 380, 300, teal], [12, 300, 210, gold], [8, 210, 120, ink]]) {
+      for (let k = 0; k < n; k++) {
+        const a = k / n * Math.PI * 2, w = Math.PI / n * 0.9;
+        x.fillStyle = c2; x.beginPath(); x.moveTo(R + Math.cos(a - w) * r1, R + Math.sin(a - w) * r1);
+        x.quadraticCurveTo(R + Math.cos(a) * (r0 + 30), R + Math.sin(a) * (r0 + 30), R + Math.cos(a + w) * r1, R + Math.sin(a + w) * r1); x.fill();
+      }
+    }
+    circ(110, rose); circ(70, gold); circ(30, ink);
+  } else if (kind === 'rings') {
+    for (let i = 0; i < 9; i++) circ(R - i * 56, [dark, bg, light, bg][i % 4]);
+  } else if (kind === 'braid') {
+    // 編み込みラグ：細い輪が何重にも並び、色が少しずつ変わる
+    const cs = [dark, bg, light, acc, bg, dark, light];
+    for (let r = R; r > 8; r -= 18) {
+      x.strokeStyle = cs[Math.floor(r / 18) % cs.length]; x.lineWidth = 15;
+      x.setLineDash([22, 6]); x.lineDashOffset = r; x.beginPath(); x.arc(R, R, r - 9, 0, Math.PI * 2); x.stroke();
+    }
+    x.setLineDash([]);
+  } else if (kind === 'sun') {
+    const sun = '#e7a93b', deep = '#c9692e', sky = '#f6e7c1';
+    circ(R, sky);
+    for (let k = 0; k < 18; k++) { const a = k / 18 * Math.PI * 2; x.fillStyle = k % 2 ? sun : deep; x.beginPath(); x.moveTo(R + Math.cos(a - 0.09) * 230, R + Math.sin(a - 0.09) * 230); x.lineTo(R + Math.cos(a) * 470, R + Math.sin(a) * 470); x.lineTo(R + Math.cos(a + 0.09) * 230, R + Math.sin(a + 0.09) * 230); x.fill(); }
+    circ(220, deep); circ(190, sun);
+  } else if (kind === 'petal') {
+    circ(R, light);
+    for (const [n, len, wid, c2] of [[12, 440, 120, dark], [12, 320, 90, acc], [8, 200, 70, bg]]) {
+      for (let k = 0; k < n; k++) {
+        const a = k / n * Math.PI * 2 + (n === 8 ? 0.2 : 0);
+        x.save(); x.translate(R, R); x.rotate(a); x.fillStyle = c2; x.beginPath(); x.ellipse(len / 2, 0, len / 2, wid / 2, 0, 0, Math.PI * 2); x.fill(); x.restore();
+      }
+    }
+    circ(80, '#f2c94c');
+  } else if (kind === 'rainbow') {
+    ['#d9534f', '#ee8f3c', '#f2c94c', '#6bb36b', '#4c8fd6', '#7a5cc4', '#f6f2ea'].forEach((c2, i) => circ(R - i * 66, c2));
+  } else if (kind === 'compass') {
+    circ(R, dark); circ(R - 26, light);
+    x.strokeStyle = dark; x.lineWidth = 6; x.beginPath(); x.arc(R, R, 330, 0, Math.PI * 2); x.stroke();
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2 - Math.PI / 2, len = k % 2 ? 260 : 440, w = k % 2 ? 40 : 70;
+      for (const side of [-1, 1]) {
+        x.fillStyle = side > 0 ? dark : acc; x.beginPath(); x.moveTo(R, R);
+        x.lineTo(R + Math.cos(a) * len, R + Math.sin(a) * len); x.lineTo(R + Math.cos(a + side * Math.PI / 2) * w, R + Math.sin(a + side * Math.PI / 2) * w); x.fill();
+      }
+    }
+    circ(34, light);
   }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   rugCache.set(key, tex);
@@ -1415,6 +1493,7 @@ export const CATALOG = [
   { id: 'floorlamp', name: 'フロアランプ', mount: 'floor', tone: 'white', collide: true, note: 'タップで点灯・消灯' },
   { id: 'plant', name: '観葉植物', mount: 'floor', tone: 'white', tones: [...TONE_KEYS, ...NOTE_TONE_KEYS], collide: true, note: '種類を選べる' },
   { id: 'rug', name: 'ラグ', mount: 'floor', tone: 'white', collide: false, note: '描ける・飾れる' },
+  { id: 'rugRound', name: '丸いラグ', mount: 'floor', tone: 'white', collide: false, note: '描ける・飾れる・柄を選べる' },
 
   { id: 'frameS', name: '額縁（小）', mount: 'wall', tone: 'oak', note: '描ける・写真' },
   { id: 'frameP', name: '額縁（縦）', mount: 'wall', tone: 'black', note: '描ける・写真' },

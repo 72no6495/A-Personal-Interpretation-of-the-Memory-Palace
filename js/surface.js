@@ -32,6 +32,7 @@ export class Surface {
     this.acceptsSmall = !!o.acceptsSmall;
     this.owner = o.owner || null; // 家具 or 画像
     this.label = o.label || '';
+    this.round = !!o.round; // 丸い面（丸いラグ）：円の形に描ける（キャンバスは正方形、円の外は出ない）
 
     const cw = Math.max(16, Math.min(MAX_TEX, Math.round(o.width * o.ppm)));
     const ch = Math.max(16, Math.min(MAX_TEX, Math.round(o.height * o.ppm)));
@@ -49,7 +50,7 @@ export class Surface {
     this.group.userData.surface = this;
 
     const target = { type: 'surface', surface: this };
-    const geo = new THREE.PlaneGeometry(o.width, o.height);
+    const geo = this.round ? new THREE.CircleGeometry(o.width / 2, 72) : new THREE.PlaneGeometry(o.width, o.height);
     if (o.baseMaterial) {
       this.base = new THREE.Mesh(geo, o.baseMaterial);
       this.base.userData.target = target;
@@ -77,7 +78,7 @@ export class Surface {
   resize(w, h) {
     if (Math.abs(w - this.width) < 1e-6 && Math.abs(h - this.height) < 1e-6) return;
     this.width = w; this.height = h;
-    const geo = new THREE.PlaneGeometry(w, h);
+    const geo = this.round ? new THREE.CircleGeometry(w / 2, 72) : new THREE.PlaneGeometry(w, h);
     const old = this.overlay.geometry;
     this.overlay.geometry = geo;
     if (this.base) this.base.geometry = geo;

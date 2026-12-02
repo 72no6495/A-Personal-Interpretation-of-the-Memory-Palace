@@ -7,6 +7,8 @@ import { sfx } from './audio.js';
 const EYE = 1.6;
 const RADIUS = 0.28;
 const SPEED = 2.4;
+const CROUCH_EYE = 0.95;   // しゃがんだときの目の高さ
+const CROUCH_SPEED = 0.45; // しゃがんで歩く速さ（立っているときの割合）
 
 export class Player {
   constructor(camera) {
@@ -22,6 +24,8 @@ export class Player {
     this.zoom = 1;
     this.zoomTarget = 1;
     this.frozen = false;
+    this.crouch = false; // しゃがんでいる（当たり判定は立っているときと同じ：家具の下はくぐれない）
+    this.crouchK = 0;    // 0 = 立っている、1 = しゃがみきった
     this.camera.rotation.order = 'YXZ';
     this.apply();
   }
@@ -29,6 +33,7 @@ export class Player {
   set(state) {
     if (!state) return;
     this.seat = null;
+    this.crouch = false; this.crouchK = 0;
     this.pos.set(state.x ?? 0, EYE, state.z ?? 2.4);
     this.yaw = state.yaw ?? 0;
     this.pitch = state.pitch ?? 0;
@@ -70,6 +75,7 @@ export class Player {
   // 座る：座面の上で目の高さを下げ、前を向く。動こうとすると立ち上がる
   sitAt(seat) {
     this.seat = seat;
+    this.crouch = false; this.crouchK = 0;
     this.pos.x = seat.x; this.pos.z = seat.z;
     this.vel.set(0, 0, 0);
     this.face(seat.yaw, -0.08);
@@ -107,7 +113,10 @@ export class Player {
     }
     // キーで向きを変える・走る
     if (this.spin && !this.frozen && !this.xr) { this.yaw += this.spin * dt * 2.0; this.apply(); }
-    const speed = SPEED * settings.moveSpeed * (this.run ? 1.8 : 1);
+    // しゃがむ・立つ（なめらかに）。しゃがんでいるあいだはゆっくり歩き、走らない
+    this.crouchK += ((this.crouch && !this.xr ? 1 : 0) - this.crouchK) * (1 - Math.exp(-dt * 9));
+    if (Math.abs(this.crouchK - (this.crouch ? 1 : 0)) < 0.001) this.crouchK = this.crouch ? 1 : 0;
+    const speed = SPEED * settings.moveSpeed * (this.crouch ? CROUCH_SPEED : this.run ? 1.8 : 1);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     let mx = this.move.x, my = this.move.y;
@@ -167,10 +176,17 @@ export class Player {
     this.pos.z = lim(this.pos.z, ROOM.D / 2 - RADIUS);
   }
 
+  // 箱（当たり判定）に体がめり込んでいるか（collide と同じ考え方：真上から見て、体の円が箱にかかる）
+  overlaps(b) {
+    const cx = Math.max(b.min.x, Math.min(this.pos.x, b.max.x));
+    const cz = Math.max(b.min.z, Math.min(this.pos.z, b.max.z));
+    return Math.hypot(this.pos.x - cx, this.pos.z - cz) < RADIUS - 0.005;
+  }
+
   apply() {
     if (this.xr) return; // VR 中はヘッドセットがカメラを動かす
-    const bobY = Math.sin(this.bob) * 0.018 * Math.min(1, Math.hypot(this.vel.x, this.vel.z));
-    const eye = this.seat ? this.seat.eye : EYE;
+    const bobY = Math.sin(this.bob) * 0.018 * (1 - 0.5 * this.crouchK) * Math.min(1, Math.hypot(this.vel.x, this.vel.z));
+    const eye = this.seat ? this.seat.eye : EYE - (EYE - CROUCH_EYE) * this.crouchK;
     this.camera.position.set(this.pos.x, eye + (this.seat ? 0 : bobY) + this.eyeOffset, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
