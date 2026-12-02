@@ -1279,6 +1279,37 @@ export class Tools {
   setPhotoFit(o, fit) { if (o.state.photo) { this.setPose(o, { photo: { ...o.state.photo, fit } }, true); sfx.click(); } }
   removePhoto(o) { this.setPose(o, { photo: null }, true); sfx.remove(); }
   setRugPattern(o, pattern) { this.setVariant(o, pattern); }
+  // オブジェクト（自作用の図形）の当たり判定のオン・オフ（元に戻せる）
+  //   体がめり込んでいるときはオンにできない（押し出されて、壁の外などへ飛ばされないように）
+  setCollide(o, on) {
+    if (!o || o.kind !== 'furniture' || !o.def.prim) return;
+    const w = this.app.world;
+    const blocked = () => {
+      const b = w.colliderOf(o, true);
+      if (b && this.app.player.overlaps(b)) {
+        sfx.error();
+        this.app.ui.toast('体がこのオブジェクトにめり込んでいるので、当たり判定をオンにできません。少し離れてからオンにしてください', 3600);
+        return true;
+      }
+      return false;
+    };
+    if (on && blocked()) return false;
+    const apply = v => {
+      if (!w.furniture.has(o.id)) return;
+      if (!v && blocked()) return; // 元に戻す・やり直すでオンに戻るときも同じ
+      const st = { ...o.state }; if (v) st.noCollide = true; else delete st.noCollide;
+      o.state = st; w._colliders = null; w.dirty = true;
+      if (this.selected === o) this.app.ui.onSelectionChange(o);
+    };
+    const off = !on;
+    if (!!o.state.noCollide === off) return true;
+    apply(off);
+    this.app.history.push({ undo: () => apply(!off), redo: () => apply(off) });
+    this.app.markDirty();
+    sfx.click();
+    this.app.ui.toast(on ? '当たり判定をオンにしました' : '当たり判定をオフにしました（通り抜けられます）', 1600);
+    return true;
+  }
   setVariant(o, v) { const vr = VARIANTS[o.type]; if (!vr) return; this.setPose(o, { [vr.key]: v === Object.keys(vr.opts)[0] ? null : v }, true); sfx.color(); }
 
   // ---- 角度・高さ（空中に固定）・寸法 ----

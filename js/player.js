@@ -176,6 +176,13 @@ export class Player {
     this.pos.z = lim(this.pos.z, ROOM.D / 2 - RADIUS);
   }
 
+  // 箱（当たり判定）に体がめり込んでいるか（collide と同じ考え方：真上から見て、体の円が箱にかかる）
+  overlaps(b) {
+    const cx = Math.max(b.min.x, Math.min(this.pos.x, b.max.x));
+    const cz = Math.max(b.min.z, Math.min(this.pos.z, b.max.z));
+    return Math.hypot(this.pos.x - cx, this.pos.z - cz) < RADIUS - 0.005;
+  }
+
   apply() {
     if (this.xr) return; // VR 中はヘッドセットがカメラを動かす
     const bobY = Math.sin(this.bob) * 0.018 * (1 - 0.5 * this.crouchK) * Math.min(1, Math.hypot(this.vel.x, this.vel.z));

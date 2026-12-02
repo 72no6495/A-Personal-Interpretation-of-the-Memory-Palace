@@ -720,6 +720,8 @@ export class UI {
             const names = primDimNames(o.type);
             for (const k of use) group(label(names[k]), chip('−', false, () => tools.resizeSelected(k, -1)), el('span', 'tp-val', fmtCm(dm[k])), chip('＋', false, () => tools.resizeSelected(k, 1)));
           }
+          // オブジェクトの当たり判定（オフにすると通り抜けられる）
+          if (o.def.prim) group(label('当たり判定'), chip('オン', !o.state.noCollide, () => tools.setCollide(o, true)), chip('オフ', !!o.state.noCollide, () => tools.setCollide(o, false)));
           sep();
         }
         // 水飲み鳥の見た目

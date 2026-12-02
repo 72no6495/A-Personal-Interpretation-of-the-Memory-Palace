@@ -177,7 +177,7 @@ export class Palace {
         const ppm = Math.min(Math.max(this.ppm, minPx / maxDim), 4096 / maxDim);
         s = new Surface({
           key: `${furn.id}:${spec.name}`, width: spec.w, height: spec.h, ppm, kind: 'furniture',
-          mount: spec.mount, acceptsImages: spec.acceptsImages, acceptsSmall: spec.acceptsSmall, owner: furn, label: spec.label,
+          mount: spec.mount, acceptsImages: spec.acceptsImages, acceptsSmall: spec.acceptsSmall, owner: furn, label: spec.label, round: spec.round,
         });
         furn.surfaces[spec.name] = s;
         this.surfaces.set(s.key, s);
@@ -409,16 +409,24 @@ export class Palace {
   }
 
   // ---------- 当たり判定 ----------
+  // 家具ひとつの当たり判定の箱（ぶつからない物は null）
+  //   床に置いた家具がぶつかる。オブジェクト（自作用の図形）は、ほかの物の上に積んでもぶつかる
+  //   オブジェクトは当たり判定を個別にオフにできる（state.noCollide）
+  colliderOf(f, ignoreSetting = false) {
+    if (!f.def.collide || !f.host || f.grabbed) return null;
+    if (f.def.prim ? (!ignoreSetting && f.state.noCollide) : f.host.key !== 'floor') return null;
+    const tag = f.inner.userData.nameTag, tp = tag && tag.parent; if (tp) tp.remove(tag);
+    const b = new THREE.Box3().setFromObject(f.inner);
+    if (tp) tp.add(tag);
+    return b.max.y > 0.15 && b.min.y < 1.5 ? b : null; // 頭より上に浮かせた物・床すれすれの物はぶつからない
+  }
+
   colliders() {
     if (!this._colliders) {
       this._colliders = [];
       for (const f of this.furniture.values()) {
-        if (f.def.collide && f.host && f.host.key === 'floor' && !f.grabbed) {
-          const tag = f.inner.userData.nameTag, tp = tag && tag.parent; if (tp) tp.remove(tag);
-          const b = new THREE.Box3().setFromObject(f.inner);
-          if (tp) tp.add(tag);
-          if (b.max.y > 0.15 && b.min.y < 1.5) this._colliders.push(b); // 頭より上に浮かせた物はぶつからない
-        }
+        const b = this.colliderOf(f);
+        if (b) this._colliders.push(b);
       }
     }
     return this._colliders;
