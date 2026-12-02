@@ -18,7 +18,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const BUILTIN = {
   jump: {
     id: 'jump', name: 'ジャンプ！', version: '1.0', color: 0xe5534b, builtin: true,
-    description: 'ジャンプのボタンと、ジャンプのキー（初期は J）が使えるようになります。',
+    description: 'ジャンプのボタンと、ジャンプのキー（初期は J）が使えるようになります。低い家具を飛び越えたり、机などの上に乗ったりできます。',
     setup(api) { api.app.addons.jumpOn = true; api.app.ui.setJumpVisible(true); return () => { api.app.addons.jumpOn = false; api.app.ui.setJumpVisible(false); }; },
   },
   palaceEditor: {
