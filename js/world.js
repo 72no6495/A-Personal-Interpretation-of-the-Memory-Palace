@@ -9,6 +9,9 @@ import { settings } from './settings.js';
 const ALWAYS_ANIMATE = new Set(['mailbox', 'eggtimer']);
 
 export const ROOM = { W: 8, D: 8, H: 3.2 };
+// 部屋の広さの初期値（アドオン「宮殿エディター」で宮殿ごとに変えられる。ROOM は今の宮殿の広さ）
+export const ROOM_DEFAULT = Object.freeze({ W: 8, D: 8, H: 3.2 });
+export function setRoomSize(r) { Object.assign(ROOM, ROOM_DEFAULT, r || {}); }
 export const DOOR = { w: 0.95, h: 2.12 };
 
 const noRaycast = () => {};
@@ -35,6 +38,7 @@ export class Palace {
     this.dirty = false;
     this.stats = { visits: 0, timeMs: 0, strokes: 0 }; // 訪れた回数・過ごした時間・描いた線
     this.mail = []; // 未来の自分へ出した手紙（届く日時を待っているもの）
+    this.custom = null; // 宮殿エディターでの設定 { room: {W, D, H}, wall, floor, light }
     this._colliders = null;
     this.doorOpen = 0; this.doorTarget = 0;
 
@@ -46,6 +50,7 @@ export class Palace {
   setupLights() {
     const hemi = new THREE.HemisphereLight(0xffffff, 0xf0efec, 2.35);
     this.scene.add(hemi);
+    this.hemi = hemi; this.baseLight = hemi.intensity;
     const dir = new THREE.DirectionalLight(0xffffff, 0.55);
     dir.position.set(2.5, 6, 3.5);
     this.scene.add(dir);
@@ -62,6 +67,8 @@ export class Palace {
     const { W, D, H } = ROOM;
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     this.roomMaterial = mat;
+    // 床・天井・壁は別々の材質（宮殿エディターで色を変えられる）
+    this.floorMaterial = mat.clone(); this.ceilMaterial = mat.clone();
     const specs = [
       { key: 'floor', w: W, h: D, pos: [0, 0, 0], rot: [-Math.PI / 2, 0, 0], mount: 'floor', label: '床' },
       { key: 'ceiling', w: W, h: D, pos: [0, H, 0], rot: [Math.PI / 2, 0, 0], mount: 'ceiling', label: '天井' },
@@ -71,7 +78,8 @@ export class Palace {
       { key: 'wall_e', w: D, h: H, pos: [W / 2, H / 2, 0], rot: [0, -Math.PI / 2, 0], mount: 'wall', label: '右の壁' },
     ];
     for (const s of specs) {
-      const surf = new Surface({ key: s.key, width: s.w, height: s.h, ppm: this.ppm, kind: 'room', mount: s.mount, baseMaterial: mat, label: s.label, acceptsSmall: s.mount === 'floor' });
+      const m = s.key === 'floor' ? this.floorMaterial : s.key === 'ceiling' ? this.ceilMaterial : mat;
+      const surf = new Surface({ key: s.key, width: s.w, height: s.h, ppm: this.ppm, kind: 'room', mount: s.mount, baseMaterial: m, label: s.label, acceptsSmall: s.mount === 'floor' });
       surf.group.position.set(...s.pos);
       surf.group.rotation.set(...s.rot);
       this.scene.add(surf.group);
@@ -408,6 +416,22 @@ export class Palace {
     return a.data;
   }
 
+  // ---------- アドオン ----------
+  // USB の穴に差し込まれているアドオン（{ id, name } の一覧、重なりなし）
+  pluggedAddons() {
+    const out = new Map();
+    for (const f of this.furniture.values()) if (f.type === 'usbport' && f.state.addon) out.set(f.state.addon, { id: f.state.addon, name: f.state.addonName || f.state.addon });
+    return [...out.values()];
+  }
+  // 宮殿エディターの色・明るさを反映する（広さは作り直すときに反映）
+  applyCustom() {
+    const c = this.custom || {};
+    this.roomMaterial.color.set(c.wall != null ? c.wall : 0xffffff);
+    this.floorMaterial.color.set(c.floor != null ? c.floor : 0xffffff);
+    this.ceilMaterial.color.set(c.ceiling != null ? c.ceiling : 0xffffff);
+    this.hemi.intensity = this.baseLight * (c.light || 1);
+  }
+
   // ---------- 当たり判定 ----------
   // 家具ひとつの当たり判定の箱（ぶつからない物は null）
   //   床に置いた家具がぶつかる。オブジェクト（自作用の図形）は、ほかの物の上に積んでもぶつかる
@@ -500,7 +524,9 @@ export class Palace {
     images.sort((a, b) => a.layer - b.layer);
     return {
       version: 1, id: this.id, name: this.name, created: this.created, updated: Date.now(), ppm: this.ppm,
-      player: player || null, stats: { ...this.stats, timeMs: Math.round(this.stats.timeMs) }, surfaces, furniture, images, mail: this.mail || [],
+      player: player || null, stats: { ...this.stats, timeMs: Math.round(this.stats.timeMs) }, surfaces, furniture, images, mail: this.mail || [], custom: this.custom || null,
+      // この宮殿で使っているアドオン（読み込むときに、サイトに追加されているか確かめる）
+      addons: this.pluggedAddons(),
       air: [...this.airStrokes.values()].map(a => {
         const r3 = v => Math.round(v * 1000) / 1000, o = { ...a.data };
         if (o.points) o.points = o.points.map(r3);
@@ -511,9 +537,11 @@ export class Palace {
   }
 
   static async deserialize(renderer, data, ppm, onProgress) {
+    setRoomSize(data.custom && data.custom.room); // 部屋の広さ（宮殿エディターで変えていれば、その広さ）
     const p = new Palace(renderer, { id: data.id, name: data.name, ppm, created: data.created });
     if (data.stats) Object.assign(p.stats, data.stats);
     if (Array.isArray(data.mail)) p.mail = JSON.parse(JSON.stringify(data.mail));
+    if (data.custom) { p.custom = JSON.parse(JSON.stringify(data.custom)); p.applyCustom(); }
     const jobs = [];
     for (const [k, v] of Object.entries(data.surfaces || {})) {
       const s = p.surfaces.get(k);

@@ -9,6 +9,8 @@ const RADIUS = 0.28;
 const SPEED = 2.4;
 const CROUCH_EYE = 0.95;   // しゃがんだときの目の高さ
 const CROUCH_SPEED = 0.45; // しゃがんで歩く速さ（立っているときの割合）
+const JUMP_V = 3.4;        // ジャンプの初速（m/s）：約 0.6m の高さまで
+const GRAVITY = 9.8;
 
 export class Player {
   constructor(camera) {
@@ -26,6 +28,8 @@ export class Player {
     this.frozen = false;
     this.crouch = false; // しゃがんでいる（当たり判定は立っているときと同じ：家具の下はくぐれない）
     this.crouchK = 0;    // 0 = 立っている、1 = しゃがみきった
+    this.jumpY = 0; this.vy = 0; // ジャンプ（アドオン「ジャンプ！」）
+    this.fly = false; this.flyY = EYE; // フリーカメラ（アドオン「宮殿エディター」）：見ている方向へ自由に飛ぶ。家具はすり抜ける
     this.camera.rotation.order = 'YXZ';
     this.apply();
   }
@@ -33,7 +37,7 @@ export class Player {
   set(state) {
     if (!state) return;
     this.seat = null;
-    this.crouch = false; this.crouchK = 0;
+    this.crouch = false; this.crouchK = 0; this.jumpY = 0; this.vy = 0; this.flyY = EYE;
     this.pos.set(state.x ?? 0, EYE, state.z ?? 2.4);
     this.yaw = state.yaw ?? 0;
     this.pitch = state.pitch ?? 0;
@@ -75,7 +79,7 @@ export class Player {
   // 座る：座面の上で目の高さを下げ、前を向く。動こうとすると立ち上がる
   sitAt(seat) {
     this.seat = seat;
-    this.crouch = false; this.crouchK = 0;
+    this.crouch = false; this.crouchK = 0; this.fly = false; this.jumpY = 0; this.vy = 0;
     this.pos.x = seat.x; this.pos.z = seat.z;
     this.vel.set(0, 0, 0);
     this.face(seat.yaw, -0.08);
@@ -91,6 +95,19 @@ export class Player {
     this.apply();
   }
   face(yaw, pitch) { this.yaw = yaw; this.pitch = pitch; }
+  // ジャンプ：地面にいるときだけ跳べる（しゃがみ・座り・フリーカメラ中は跳ばない）
+  jump() {
+    if (this.seat || this.fly || this.crouch || this.xr || this.jumpY > 0.001 || this.frozen) return false;
+    this.vy = JUMP_V; return true;
+  }
+  // フリーカメラのオン・オフ（オフにすると床に降りて、家具から押し出される）
+  setFly(on, colliders) {
+    if (on === this.fly) return;
+    this.fly = on; this.crouch = false; this.jumpY = 0; this.vy = 0;
+    if (on) this.flyY = this.camera.position.y;
+    else if (colliders) this.collide(colliders);
+    this.apply();
+  }
 
   update(dt, colliders) {
     if (this.seat) {
@@ -117,6 +134,27 @@ export class Player {
     this.crouchK += ((this.crouch && !this.xr ? 1 : 0) - this.crouchK) * (1 - Math.exp(-dt * 9));
     if (Math.abs(this.crouchK - (this.crouch ? 1 : 0)) < 0.001) this.crouchK = this.crouch ? 1 : 0;
     const speed = SPEED * settings.moveSpeed * (this.crouch ? CROUCH_SPEED : this.run ? 1.8 : 1);
+    // ジャンプ（重力で落ちてくる）
+    if (this.vy || this.jumpY > 0) {
+      this.vy -= GRAVITY * dt; this.jumpY += this.vy * dt;
+      if (this.jumpY <= 0) { if (this.vy < -1) sfx.step(); this.jumpY = 0; this.vy = 0; }
+    }
+    // フリーカメラ：見ている方向（上下も）へ進む。部屋の中だけ
+    if (this.fly) {
+      let mx = this.frozen ? 0 : this.move.x, my = this.frozen ? 0 : this.move.y;
+      const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
+      const sp = SPEED * settings.moveSpeed * (this.run ? 1.8 : 1) * dt, cp = Math.cos(this.pitch);
+      this.pos.x += (-Math.sin(this.yaw) * cp * my + Math.cos(this.yaw) * mx) * sp;
+      this.pos.z += (-Math.cos(this.yaw) * cp * my - Math.sin(this.yaw) * mx) * sp;
+      this.flyY = Math.max(0.15, Math.min(ROOM.H - 0.1, this.flyY + Math.sin(this.pitch) * my * sp));
+      this.collide([]);
+      this.vel.set(0, 0, 0);
+      this.zoom += (this.zoomTarget - this.zoom) * (1 - Math.exp(-dt * 10));
+      const fov = settings.fov / this.zoom;
+      if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+      this.apply();
+      return;
+    }
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     let mx = this.move.x, my = this.move.y;
@@ -186,8 +224,9 @@ export class Player {
   apply() {
     if (this.xr) return; // VR 中はヘッドセットがカメラを動かす
     const bobY = Math.sin(this.bob) * 0.018 * (1 - 0.5 * this.crouchK) * Math.min(1, Math.hypot(this.vel.x, this.vel.z));
-    const eye = this.seat ? this.seat.eye : EYE - (EYE - CROUCH_EYE) * this.crouchK;
-    this.camera.position.set(this.pos.x, eye + (this.seat ? 0 : bobY) + this.eyeOffset, this.pos.z);
+    if (this.fly) { this.camera.position.set(this.pos.x, this.flyY, this.pos.z); this.camera.rotation.set(this.pitch, this.yaw, 0); return; }
+    const eye = this.seat ? this.seat.eye : EYE - (EYE - CROUCH_EYE) * this.crouchK + this.jumpY;
+    this.camera.position.set(this.pos.x, eye + (this.seat || this.jumpY > 0 ? 0 : bobY) + this.eyeOffset, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
 }

@@ -14,6 +14,7 @@ export const KEY_ACTIONS = [
   { id: 'run', group: '移動', name: '走る（押しているあいだ）', keys: ['ShiftLeft'], hold: true },
   { id: 'turnLeft', group: '移動', name: '左を向く', keys: [], hold: true },
   { id: 'turnRight', group: '移動', name: '右を向く', keys: [], hold: true },
+  { id: 'jump', group: '移動', name: 'ジャンプ（アドオン「ジャンプ！」を差し込んでいるとき）', keys: ['KeyJ'] },
   { id: 'crouch', group: '移動', name: 'しゃがむ・立つ（設定の「しゃがむ」がオンのとき）', keys: ['KeyV'] },
   // ツール
   { id: 'tool_hand', group: 'ツール', name: '手', keys: ['Digit1'] },

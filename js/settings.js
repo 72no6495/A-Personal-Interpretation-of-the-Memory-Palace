@@ -16,6 +16,8 @@ export const DEFAULTS = {
   fov: 70,                 // 視野角
   volume: 0.6,             // 効果音音量
   footsteps: true,         // 足音
+  devOptions: false,       // 開発者オプション（アドオン）
+  devAgreed: false,        // 開発者オプションの警告に同意した
   crouch: false,           // しゃがむ（オンにすると、しゃがむボタンとキーが使える。VR では使わない）
   drawSensitivity: 0.5,    // 描画中の視点感度（ロックモード）
   smoothing: 0.35,         // 手ぶれ補正の初期値
