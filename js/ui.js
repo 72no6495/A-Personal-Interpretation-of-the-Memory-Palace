@@ -23,6 +23,7 @@ export const ICONS = {
   menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
   undo: svg('<path d="M9 7L4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H12"/>'),
   redo: svg('<path d="M15 7l4.5 4.5L15 16"/><path d="M19 11.5H9.5a5 5 0 0 0 0 10H12"/>'),
+  jump: svg('<circle cx="12" cy="4.5" r="2"/><path d="M12 7v6"/><path d="M12 9l-4-2M12 9l4-2"/><path d="M12 13l-3 4M12 13l3 4"/><path d="M6 21h12"/><path d="M4 17.5l2-1.5M20 17.5l-2-1.5"/>'),
   crouch: svg('<circle cx="12" cy="5" r="2"/><path d="M12 7.5v5l4 1.5v5"/><path d="M12 12.5l-4.5 2.5 2 4"/><path d="M12 9l-3.5 2"/><path d="M4 20.5h16"/>'),
   zoom: svg('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/><path d="M10.5 8v5M8 10.5h5"/>'),
   face: svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="2.2"/>'),
@@ -124,6 +125,16 @@ export class UI {
 
   closeAllModals() { [...this.modals].reverse().forEach(m => m.close()); }
 
+  // お知らせ（OK だけ）
+  alert(title, msg) {
+    return new Promise(resolve => {
+      this.openModal((box, close) => {
+        box.innerHTML = `<h3></h3><p></p><div class="row"><button class="btn primary" data-a="ok">OK</button></div>`;
+        box.querySelector('h3').textContent = title; box.querySelector('p').textContent = msg;
+        box.querySelector('[data-a=ok]').onclick = () => close();
+      }, { onClose: () => resolve() });
+    });
+  }
   confirm(title, msg, okLabel = 'OK', danger = false) {
     return new Promise(resolve => {
       this.openModal((box, close) => {
@@ -355,6 +366,13 @@ export class UI {
       if (await this.confirm('設定をリセット', 'すべての設定を初期値に戻します。', '戻す')) { resetSettings(); this.app.applySettings(); this.renderSettings(root); }
     };
     row('リセット', null, reset);
+    section('開発者');
+    // 開発者オプション：オンにするときは長い警告に同意が必要（同意したあとは自由にオン・オフ）
+    const dev = document.createElement('label'); dev.className = 'switch';
+    dev.innerHTML = '<input type="checkbox"><span></span>';
+    const di = dev.querySelector('input'); di.checked = !!settings.devOptions;
+    di.onchange = async () => { sfx.click(); const want = di.checked; di.checked = !!settings.devOptions; const ok = await this.app.addons.setDev(want); di.checked = !!settings.devOptions; if (ok && want) this.toast('開発者オプションをオンにしました。家具の「壁」に「USB の穴」が加わりました', 3200); };
+    row('開発者オプションをオンにする', '上級者向けの実験的な機能です。オンにすると家具の「壁」に「USB の穴」が加わり、アドオンで機能を追加できます（オンにするときに注意事項が出ます）', dev);
   }
 
   applyDisplaySettings() {
@@ -405,6 +423,7 @@ export class UI {
     ib('btn-face', 'face', () => this.app.faceSurface());
     ib('btn-zoom', 'zoom', () => this.app.toggleZoom());
     ib('btn-crouch', 'crouch', () => this.app.toggleCrouch());
+    ib('btn-jump', 'jump', () => this.app.addons.jump());
     ib('btn-help', 'help', () => this.toggleHelp());
     ib('btn-fullscreen', 'fullscreen', () => toggleFullscreen(this));
     ib('btn-photo', 'camera', () => this.app.photo.toggle());
@@ -477,6 +496,7 @@ export class UI {
   }
 
   setZoom(on) { this.$('btn-zoom').classList.toggle('on', on); }
+  setJumpVisible(on) { this.$('btn-jump').classList.toggle('hidden', !on); }
   setCrouch(on) { this.$('btn-crouch').classList.toggle('on', on); }
 
   // ---- スティック ----

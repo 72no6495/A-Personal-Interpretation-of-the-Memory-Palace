@@ -1,7 +1,8 @@
 // A Personal Interpretation of the Memory Palace
 import * as THREE from './lib/three.module.min.js';
 import { loadSettings, settings, QUALITY_PPM, isTouchDevice } from './settings.js';
-import { Palace, ROOM, disableRaycast } from './world.js';
+import { Palace, ROOM, setRoomSize } from './world.js';
+import { Addons } from './addons.js';
 import { Player } from './player.js';
 import { History } from './history.js';
 import { Tools } from './tools.js';
@@ -50,6 +51,7 @@ class App {
     this.timers = new EggTimers(this);
     this.crystals = new CrystalBalls(this);
     this.letters = new Letters(this);
+    this.addons = new Addons(this);
     this.monitors = new Monitors(this);
     this.history.onChange = () => this.ui.updateUndo();
 
@@ -118,6 +120,7 @@ class App {
       this.timers.update();
       this.crystals.update(dt);
       this.letters.update(dt);
+      this.addons.update(dt);
       if (this.frameCount % 20 === 0 || this.photo.active !== this._photoWas) { this._photoWas = this.photo.active; this.cullFar(); }
       this.updateNameTags(dt);
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
@@ -191,6 +194,7 @@ class App {
     const list = await this.listPalaces().catch(() => []);
     const name = await this.ui.prompt('新しい宮殿', 'この宮殿の名前を決めてください。', `宮殿 ${list.length + 1}`, '作る');
     if (!name) return;
+    setRoomSize(null); // 新しい宮殿は初期の広さ
     const world = new Palace(this.renderer, { name, ppm: QUALITY_PPM[settings.quality] || 160 });
     await this.enterGame(world, null, true);
     this.save(false);
@@ -201,11 +205,35 @@ class App {
     try {
       const data = await store.loadPalace(id);
       if (!data) throw new Error('宮殿が見つかりません');
+      this.addons.check(data);   // 使っているアドオンが、このサイトにあるか
+      this.addons.prepare(data); // アドオンの家具を先に登録しておく
       const world = await Palace.deserialize(this.renderer, data, QUALITY_PPM[settings.quality] || 160);
       await this.enterGame(world, data.player, false);
     } catch (e) {
       console.error(e);
-      this.ui.toast('開けませんでした：' + (e.message || e)); sfx.error();
+      this.ui.busy(false);
+      this.ui.alert('開けませんでした', String(e.message || e)); sfx.error();
+    } finally { this.ui.busy(false); }
+  }
+
+  // 今の宮殿を、保存した内容から作り直す（部屋の広さを変えたときなど）
+  async rebuildWorld() {
+    const w = this.world;
+    if (!w) return;
+    this.ui.busy(true, '宮殿を作り直しています…');
+    try {
+      const ps = this.player.state(), fly = this.player.fly;
+      const data = JSON.parse(JSON.stringify(w.serialize(ps)));
+      this.addons.stopAll(); this.crystals.clear(); this.letters.clear(); this.music.stopAll(); this.tools.reset();
+      w.dispose(); this.world = null;
+      this.addons.prepare(data);
+      const nw = await Palace.deserialize(this.renderer, data, QUALITY_PPM[settings.quality] || 160);
+      await this.enterGame(nw, ps, false);
+      nw.stats.visits = Math.max(0, nw.stats.visits - 1);
+      if (fly && this.addons.editorOn) this.player.setFly(true);
+      this.markDirty(); await this.save(false);
+    } catch (e) {
+      console.error(e); this.ui.toast('作り直せませんでした：' + (e.message || e), 5000); sfx.error();
     } finally { this.ui.busy(false); }
   }
 
@@ -239,6 +267,7 @@ class App {
     sfx.arrive();
     this.music.syncFromWorld();
     this.letters.enter();
+    this.addons.sync();
     world.stats.visits++;
     this.lastSaved = isNew ? null : (this.lastSaved || null);
     this.ui.refreshLockHint();
@@ -250,6 +279,8 @@ class App {
     this.crystals.clear();
     this.letters.clear();
     this.toggleCrouch(false);
+    this.addons.stopAll();
+    this.player.setFly(false);
     this.music.stopAll();
     this.photo.exit();
     this.xr.exit();
@@ -257,6 +288,7 @@ class App {
     this.tools.reset();
     this.inGame = false;
     if (this.world) { this.world.dispose(); this.world = null; }
+    setRoomSize(null);
     this.history.clear();
     this.ui.closeAllModals();
     this.ui.showHud(false);
@@ -397,7 +429,7 @@ class App {
     const file = await this.ui.pickFile(`${store.BACKUP_EXT},.json,application/json`);
     if (!file) return;
     let data;
-    try { data = await store.readBackupFile(file); } catch (e) { this.ui.toast(e.message); sfx.error(); return; }
+    try { data = await store.readBackupFile(file); this.addons.check(data); } catch (e) { this.ui.alert('読み込めませんでした', e.message); sfx.error(); return; }
     const list = await this.listPalaces().catch(() => []);
     const exists = list.find(m => m.id === data.id);
     if (exists) {
@@ -616,10 +648,12 @@ class App {
         <p>この宮殿のバックアップファイルを作成できます。ドアから出たあとも、タイトルの「宮殿を読み込む」からバックアップを読み込めば、またここへ戻ってこられます。</p>
         <div class="stack">
           <button class="btn primary" data-a="backup">バックアップを作成</button>
+          ${this.addons.editorOn ? '<button class="btn" data-a="custom">宮殿のカスタマイズ（アドオン）</button>' : ''}
           <button class="btn" data-a="exit">ドアから出る（保存して退出）</button>
           <button class="btn" data-a="stay">部屋に戻る</button>
         </div>`;
       box.querySelector('[data-a=backup]').onclick = () => { close(); this.createBackup(); };
+      const cu = box.querySelector('[data-a=custom]'); if (cu) cu.onclick = () => { close(); this.addons.openPalaceEditor(); };
       box.querySelector('[data-a=exit]').onclick = () => { this.exiting = true; close(); this.exitThroughDoor(); };
       box.querySelector('[data-a=stay]').onclick = () => { sfx.click(); close(); };
     }, { className: 'center' });

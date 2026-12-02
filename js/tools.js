@@ -622,6 +622,7 @@ class FurnitureTool {
       this.app.ui.toast('ノートを置きました。タップすると読めます');
     } else if (isNoteType(furn.type)) this.app.notes.askTitle(furn);
     else if (furn.type === 'letter') this.app.letters.askWrite(furn);
+    else if (furn.type === 'usbport') this.app.addons.openPort(furn);
   }
 }
 
@@ -827,6 +828,8 @@ class HandTool {
     if (this.app.timers.handleTap(obj)) return;
     // 便箋・封筒・郵便ポスト
     if (this.app.letters.handleTap(obj)) return;
+    // USB の穴（アドオン）
+    if (this.app.addons.handleTap(obj)) return;
     // ノートは開いて読む、本棚は中のノートを選ぶ
     if (this.app.notes.handleTap(obj, part)) return;
     if (part && part !== 'light') this.togglePart(obj, part);
@@ -892,6 +895,7 @@ class HandTool {
       this.app.crystals.handleTap(d.obj);
       if (this.app.timers.handleTap(d.obj)) return;
       if (this.app.letters.handleTap(d.obj)) return;
+      if (this.app.addons.handleTap(d.obj)) return;
       if (this.app.notes.handleTap(d.obj, d.part)) return;
       if (d.part) this.togglePart(d.obj, d.part);
       return;

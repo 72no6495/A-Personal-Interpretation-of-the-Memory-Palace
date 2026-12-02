@@ -941,6 +941,19 @@ const BUILDERS = {
     g.add(core);
     return { group: g, surfaces: [], animate(time) { core.scale.setScalar(1 + Math.sin(time * 1.3) * 0.12); } };
   },
+  // USB の穴（開発者オプション）：アドオンを差し込むと USB が刺さった見た目になる
+  usbport(t, props = {}) {
+    const g = group(box(0.07, 0.045, 0.008, M(t), 0, 0.0225, 0.004));
+    g.add(box(0.03, 0.012, 0.002, M(0x1e1e20), 0, 0.0225, 0.0085));        // 穴
+    g.add(box(0.022, 0.005, 0.0012, M(0x9a9a9e), 0, 0.0245, 0.0094));     // 中の端子
+    if (props.addon) {
+      const col = Number.isFinite(props.addonColor) ? props.addonColor : 0x4d8dff;
+      g.add(box(0.028, 0.01, 0.012, M(0xc9c9cc), 0, 0.0225, 0.014));       // 金属の部分
+      g.add(box(0.034, 0.016, 0.05, M(col), 0, 0.0225, 0.045));            // 本体
+      g.add(box(0.008, 0.004, 0.002, glow(0x7dff9a, 1.2), 0, 0.0225, 0.0705)); // 光るランプ
+    }
+    return { group: g, surfaces: [] };
+  },
   key(t) {
     const brass = M(0xc8a659), g = group();
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 10, 28), brass);
@@ -1508,6 +1521,7 @@ export const CATALOG = [
   { id: 'calendar', name: 'カレンダー', mount: 'wall', tone: 'oak', note: '予定を書ける' },
   { id: 'chalkboard', name: '黒板', mount: 'wall', tone: 'oak', note: '描ける・写真' },
   { id: 'clock', name: '時計', mount: 'wall', tone: 'white' },
+  { id: 'usbport', name: 'USB の穴', mount: 'wall', tone: 'white', hidden: true, dev: true, note: 'アドオンを差し込む（開発者オプション）' },
   { id: 'walllamp', name: '壁ランプ', mount: 'wall', tone: 'white', note: 'タップで点灯・消灯' },
   { id: 'window', name: '窓', mount: 'wall', tone: 'white', note: '描ける' },
   { id: 'hooks', name: 'フック', mount: 'wall', tone: 'oak' },
@@ -1561,6 +1575,17 @@ export const CATALOG = [
   { id: 'clockS', name: '置き時計', mount: 'small', tone: 'walnut' },
 ];
 export const CATALOG_BY_ID = Object.fromEntries(CATALOG.map(c => [c.id, c]));
+
+// アドオンの家具を加える・外す（アドオンを使っている宮殿のあいだだけ）
+export function registerFurniture(def, builder) {
+  unregisterFurniture(def.id);
+  CATALOG.push(def); CATALOG_BY_ID[def.id] = def; BUILDERS[def.id] = builder;
+}
+export function unregisterFurniture(id) {
+  const i = CATALOG.findIndex(c => c.id === id);
+  if (i >= 0) CATALOG.splice(i, 1);
+  delete CATALOG_BY_ID[id]; delete BUILDERS[id];
+}
 
 export const MOUNT_NAMES = { floor: '床', wall: '壁', ceiling: '天井', small: '小物', object: 'オブジェクト' };
 export const CATALOG_TABS = ['floor', 'wall', 'ceiling', 'small', 'object'];
