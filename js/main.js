@@ -117,7 +117,7 @@ class App {
       this.timers.update();
       this.crystals.update(dt);
       this.letters.update(dt);
-      if (this.frameCount % 20 === 0) this.cullFar();
+      if (this.frameCount % 20 === 0 || this.photo.active !== this._photoWas) { this._photoWas = this.photo.active; this.cullFar(); }
       this.updateNameTags(dt);
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
       this.renderer.render(this.world.scene, this.camera);
@@ -138,7 +138,8 @@ class App {
   cullFar() {
     const w = this.world;
     if (!w) return;
-    const on = !!settings.cullFar, cam = new THREE.Vector3(), p = new THREE.Vector3();
+    // 撮影モードのあいだは省かない（写真・動画には遠くの小物も写す）
+    const on = !!settings.cullFar && !this.photo.active, cam = new THREE.Vector3(), p = new THREE.Vector3();
     this.camera.getWorldPosition(cam);
     for (const f of w.furniture.values()) {
       if (f.def.mount !== 'small') continue;
