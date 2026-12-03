@@ -666,9 +666,12 @@ export class UI {
       // スレッジハンマー（アドオン）を使っているあいだは、選ぶ代わりに叩く
       group(el('span', 'sel-title', 'スレッジハンマー'));
       sep();
+      { const k = labelOf('hammer', 1); group(chip('手に持ちかえる' + (k && !isTouchDevice ? `（${k}）` : ''), false, () => this.app.hammer.setHolding(false))); sep(); }
       group(label(isTouchDevice ? 'タップした家具を叩く。同じ家具を3回続けて叩くと砕け散ります（元に戻すで戻せます）。床・壁・天井には亀裂が入ります' : 'クリックした家具を叩く。同じ家具を3回続けて叩くと砕け散ります（元に戻すで戻せます）。床・壁・天井には亀裂が入ります'));
     } else if (name === 'hand') {
       const o = tools.selected;
+      // スレッジハンマーのアドオンを差し込んでいて、手に持ちかえているとき
+      if (this.app.hammer && this.app.hammer.on) { const k = labelOf('hammer', 1); group(chip('スレッジハンマーを持つ' + (k && !isTouchDevice ? `（${k}）` : ''), false, () => this.app.hammer.setHolding(true))); sep(); }
       const multiChip = () => isTouchDevice ? chip(tools.multiMode ? '複数選択中' : '複数選択', tools.multiMode, () => { tools.multiMode = !tools.multiMode; this.toast(tools.multiMode ? 'タップで選択に足す・外す' : '複数選択を終えました', 1500); this.updateToolPanel(); }) : null;
       if (!o) {
         group(label(isTouchDevice ? 'タップで選択／選択中のものはドラッグで移動／ドアをタップで退出' : 'クリックで選択・ドラッグで移動・Shift＋クリックで複数選択／ドアをクリックで退出'));

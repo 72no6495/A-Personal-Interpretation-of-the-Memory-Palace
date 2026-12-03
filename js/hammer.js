@@ -16,6 +16,7 @@ export class Hammer {
   constructor(app) {
     this.app = app;
     this.on = false;
+    this.holding = true;    // ハンマーを持っている（false のときは、ふつうの手ツール）
     this.count = null;      // { obj, n } 同じ家具を続けて叩いた回数
     this.cracks = [];       // 亀裂
     this.pieces = [];       // 砕けたかけら
@@ -26,13 +27,23 @@ export class Hammer {
     this.vrPrev = null; this.vrCool = 0;
   }
 
-  get active() { const a = this.app; return this.on && !!a.world && a.tools.current === 'hand' && !a.photo.active && !a.thinking; }
+  get active() { const a = this.app; return this.on && this.holding && !!a.world && a.tools.current === 'hand' && !a.photo.active && !a.thinking; }
 
   enable() {
-    this.on = true;
+    this.on = true; this.holding = true;
     this.app.tools.setSelected(null);
     this.app.ui.updateToolPanel();
   }
+  // ハンマーを持つ ⇄ 手に持ちかえる（アドオンを差し込んだまま、ふつうの手ツールも使える）
+  setHolding(on) {
+    if (!this.on) return;
+    this.holding = on; this.count = null; this.pending = null; this.swingT = -1;
+    if (on) this.app.tools.setSelected(null);
+    this.app.ui.updateToolPanel();
+    if (this.app.xr.active) this.app.xr.panelDirty = true;
+    this.app.ui.toast(on ? 'スレッジハンマーを持ちました' : '手に持ちかえました（ふつうの手ツール）', 1500);
+  }
+  toggleHolding() { if (this.on) this.setHolding(!this.holding); }
   disable() {
     this.on = false; this.count = null; this.pending = null; this.swingT = -1;
     if (this.model && this.model.parent) this.model.parent.remove(this.model);
