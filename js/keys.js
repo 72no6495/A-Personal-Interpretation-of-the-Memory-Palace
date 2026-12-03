@@ -14,8 +14,8 @@ export const KEY_ACTIONS = [
   { id: 'run', group: '移動', name: '走る（押しているあいだ）', keys: ['ShiftLeft'], hold: true },
   { id: 'turnLeft', group: '移動', name: '左を向く', keys: [], hold: true },
   { id: 'turnRight', group: '移動', name: '右を向く', keys: [], hold: true },
-  { id: 'jump', group: '移動', name: 'ジャンプ（アドオン「ジャンプ！」を差し込んでいるとき）', keys: ['KeyJ'] },
-  { id: 'crouch', group: '移動', name: 'しゃがむ・立つ（設定の「しゃがむ」がオンのとき）', keys: ['KeyV'] },
+  { id: 'jump', group: '移動', name: 'ジャンプ（アドオン「ジャンプ！」を差し込んでいるとき）', keys: ['KeyJ'], shiftOk: true },
+  { id: 'crouch', group: '移動', name: 'しゃがむ・立つ（設定の「しゃがむ」がオンのとき）', keys: ['KeyV'], shiftOk: true },
   // ツール
   { id: 'tool_hand', group: 'ツール', name: '手', keys: ['Digit1'] },
   { id: 'tool_pen', group: 'ツール', name: 'ペン', keys: ['Digit2'] },
@@ -115,7 +115,14 @@ function build() {
 }
 export function actionFor(e, ctx = 'game') {
   if (!table) build();
-  return table[ctx].get(comboOf(e)) || null;
+  const id = table[ctx].get(comboOf(e));
+  if (id) return id;
+  // 走りながら（Shift を押したまま）でも効く操作（ジャンプ・しゃがむ）
+  if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const id2 = table[ctx].get(e.code);
+    if (id2 && ACTION_BY_ID[id2] && ACTION_BY_ID[id2].shiftOk) return id2;
+  }
+  return null;
 }
 // 押しているキー（code の集合）で、hold の操作が効いているか
 export function held(id, codes) {

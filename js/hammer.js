@@ -92,7 +92,11 @@ export class Hammer {
         if (u >= SWING) this.swingT = -1;
       }
       const m = this.model;
-      m.position.set(0.3, -0.3 - k * 0.04, -0.42).applyMatrix4(cam.matrixWorld);
+      // 画面の形に合わせて置く（縦長のスマホでも見切れないよう、画面の右下に収まる位置と大きさに）
+      const ty = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)), tx = ty * cam.aspect, D = 0.42;
+      const sc = Math.max(0.5, Math.min(1, cam.aspect * 0.85));
+      m.scale.setScalar(sc);
+      m.position.set(Math.min(0.3, tx * D * 0.62), -Math.min(0.3, ty * D * 0.78) - k * 0.04 * sc, -D).applyMatrix4(cam.matrixWorld);
       m.quaternion.copy(cam.getWorldQuaternion(new THREE.Quaternion()));
       m.rotateX(0.95 - k * 1.55); m.rotateY(-0.18); m.rotateZ(-0.12);
     } else if (this.model && this.model.parent) this.model.parent.remove(this.model);
@@ -259,32 +263,65 @@ export class Hammer {
     }
   }
 
-  // ---------- 音 ----------
+  // ---------- 音（重く、こわれる感じの音） ----------
   sound(kind, vol = 1) {
     const c = audioContext();
     if (!c || c.state !== 'running') return;
     const t = c.currentTime, out = c.createGain(); out.connect(sfxBus()); out.gain.value = vol;
-    const noise = (dur, type, f, q = 1, g0 = 0.5, at = 0) => {
+    // ひずみ（音を割って、荒々しくする）
+    const drive = c.createWaveShaper(); drive.curve = distCurve(); drive.oversample = '2x';
+    const dg = c.createGain(); dg.gain.value = 0.55; drive.connect(dg); dg.connect(out);
+    const noise = (dur, type, f, q, g0, at = 0, to = out, f1 = null) => {
       const n = c.createBufferSource(); n.buffer = noiseBuf(c);
-      const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
-      const g = c.createGain(); n.connect(fl); fl.connect(g); g.connect(out);
-      g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(g0, t + at + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+      const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t + at); fl.Q.value = q;
+      if (f1) fl.frequency.exponentialRampToValueAtTime(f1, t + at + dur);
+      const g = c.createGain(); n.connect(fl); fl.connect(g); g.connect(to);
+      g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(g0, t + at + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
       n.start(t + at, Math.random()); n.stop(t + at + dur + 0.05);
     };
-    const tone = (f0, f1, dur, g0, type = 'sine', at = 0) => {
+    const tone = (f0, f1, dur, g0, type = 'sine', at = 0, to = out) => {
       const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t + at); o.frequency.exponentialRampToValueAtTime(f1, t + at + dur);
-      const g = c.createGain(); o.connect(g); g.connect(out);
-      g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(g0, t + at + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+      const g = c.createGain(); o.connect(g); g.connect(to);
+      g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(g0, t + at + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
       o.start(t + at); o.stop(t + at + dur + 0.05);
     };
-    if (kind === 'whoosh') noise(0.22, 'bandpass', 900, 0.8, 0.07);
-    else if (kind === 'thud') { tone(140, 55, 0.22, 0.5); noise(0.12, 'lowpass', 1400, 0.7, 0.35); }
-    else if (kind === 'crack') { tone(110, 45, 0.2, 0.45); noise(0.18, 'bandpass', 2400, 1.2, 0.4); noise(0.08, 'highpass', 5000, 0.7, 0.2, 0.03); }
-    else if (kind === 'smash') {
-      tone(120, 40, 0.35, 0.6); noise(0.5, 'lowpass', 2600, 0.6, 0.55);
-      for (let k = 0; k < 7; k++) noise(0.06 + Math.random() * 0.08, 'bandpass', 1800 + Math.random() * 4000, 2, 0.18, 0.04 + k * 0.05 + Math.random() * 0.03);
+    // 鉄の頭が当たった「ガン」という金属の響き（倍音がずれた音を重ねる）
+    const clank = (g0, at = 0) => { for (const [r, a] of [[1, 1], [2.37, 0.6], [3.91, 0.35], [5.63, 0.2]]) tone(310 * r, 300 * r, 0.35 / Math.sqrt(r), g0 * a, 'triangle', at); };
+    if (kind === 'whoosh') noise(0.26, 'bandpass', 500, 0.9, 0.12, 0, out, 1800);
+    else if (kind === 'thud') {
+      // 家具を叩く：重い衝撃 ＋ 木や物がきしむ・割れる音
+      tone(120, 38, 0.4, 0.9, 'sine', 0, drive); noise(0.16, 'lowpass', 1800, 0.8, 0.9, 0, drive);
+      clank(0.12); noise(0.22, 'bandpass', 900, 2.5, 0.35, 0.02);
+      for (let k = 0; k < 4; k++) noise(0.03 + Math.random() * 0.04, 'bandpass', 2000 + Math.random() * 2500, 3, 0.25, 0.03 + k * 0.035 + Math.random() * 0.02);
+    } else if (kind === 'crack') {
+      // 床・壁・天井：コンクリートを打つ重い音と、ひびが走る音
+      tone(95, 32, 0.5, 1, 'sine', 0, drive); noise(0.12, 'lowpass', 1200, 0.7, 1, 0, drive);
+      clank(0.16);
+      noise(0.35, 'highpass', 2500, 0.8, 0.3, 0.02, out, 5000);
+      for (let k = 0; k < 6; k++) noise(0.02 + Math.random() * 0.03, 'bandpass', 3000 + Math.random() * 3000, 4, 0.22, 0.04 + k * 0.03 + Math.random() * 0.02);
+      noise(0.5, 'lowpass', 700, 0.6, 0.18, 0.08); // ぱらぱら落ちる細かいかけら
+    } else if (kind === 'smash') {
+      // 砕け散る：低いドーンという衝撃・バキッと割れる音・ガラガラと崩れ落ちるかけら
+      tone(80, 26, 0.9, 1.2, 'sine', 0, drive); tone(160, 45, 0.5, 0.6, 'square', 0, drive);
+      noise(0.45, 'lowpass', 2600, 0.6, 1.1, 0, drive, 300);
+      clank(0.22);
+      noise(0.25, 'bandpass', 1400, 1.5, 0.7, 0.01);                    // バキッ
+      for (let k = 0; k < 16; k++) {                                     // かけらがぶつかって落ちる
+        const at = 0.05 + Math.pow(Math.random(), 1.4) * 1.1;
+        noise(0.03 + Math.random() * 0.08, 'bandpass', 600 + Math.random() * 4500, 2 + Math.random() * 3, 0.12 + Math.random() * 0.25, at);
+      }
+      noise(1.3, 'lowpass', 500, 0.5, 0.3, 0.05, out, 150);              // 崩れる低いゴロゴロ
     }
   }
+}
+
+// ひずませる形（音を割る）
+let dc = null;
+function distCurve() {
+  if (dc) return dc;
+  const n = 1024; dc = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; dc[i] = Math.tanh(x * 3.2); }
+  return dc;
 }
 
 let nb = null;
