@@ -485,7 +485,7 @@ class Rumination extends Track {
 // アンビエンス（パッドと、かすかなレコードのノイズ）が出たり入ったりする。64小節（約3分）でひとめぐり
 //   前半（A）  0〜3：オルゴールとアンビエンスだけ / 4〜7：ベース / 8〜23：ドラム（16〜23 はうしろでそっと別のメロディ）
 //             24〜27：ドラムが抜ける / 28〜31：もう一度ドラム
-//   後半（B）  32〜39：和音が変わり、軽いドラムとうしろのメロディ / 40〜47：いちばんにぎやか
+//   後半（B）  32〜39：和音が変わり（オルゴールは前半と同じメロディ）、軽いドラムとうしろのメロディ / 40〜47：いちばんにぎやか
 //             48〜55：ドラムが抜けて、オルゴールとうしろのメロディだけ / 56〜61：前半の和音に戻る / 62〜63：ドラムが抜けて、最初へ
 //   メロディは8小節ごとに少しだけ変わる
 const TOWEL_CHORDS = [ // | Fmaj7 | G6 | Em7 | Am7 |（ルート, パッド）
@@ -498,10 +498,6 @@ const TOWEL_BOX = [ // オルゴールのメロディ（8分音符×8 = 1小節�
   [76, 79, 84, 79, 76, 74, 72, 74],
   [76, 79, 84, 79, 81, 79, 76, 74],
   [76, 79, 84, 86, 84, 79, 76, 79],
-];
-const TOWEL_BOX_B = [ // 後半のオルゴール（同じリズムで、後半の和音に合う音）
-  [74, 77, 81, 77, 74, 72, 69, 72],
-  [74, 77, 81, 84, 81, 77, 74, 72],
 ];
 // うしろのメロディ：1小節に2つの長い音（2分音符）。オルゴールより低く、やわらかく
 const TOWEL_BACK = [[69, 67], [71, 67], [67, 64], [69, 72]];
@@ -520,7 +516,7 @@ class WhiteTowel extends Track {
   }
   step(i, t, d) {
     const c = this.c, s = i % 16, bar = Math.floor(i / 16), sec = bar % 64;
-    const partB = sec >= 32 && sec < 56; // 和音とオルゴールが変わるところ
+    const partB = sec >= 32 && sec < 56; // 和音が変わるところ（オルゴールはそのまま）
     const [root, pad] = (partB ? TOWEL_CHORDS_B : TOWEL_CHORDS)[bar % 4];
     const human = () => (Math.random() - 0.5) * d * 0.06;
     // 各部分で鳴るもの
@@ -532,9 +528,9 @@ class WhiteTowel extends Track {
     const fill = sec === 23 || sec === 31 || sec === 39 || sec === 47 || sec === 55;
     const longBass = sec >= 48 && sec < 56;                                   // ひと休み：長いベースだけ
     // メロディの形：8小節ごとに変わる（いつも同じ形から始めて、ときどき少しだけ違う形に）
-    const boxes = partB ? TOWEL_BOX_B : TOWEL_BOX;
-    if (s === 0 && sec % 8 === 0) this.var = (sec === 0 || sec === 32) ? 0 : (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * (boxes.length - 1)));
-    const box = boxes[Math.min(this.var, boxes.length - 1)];
+    // オルゴールは後半も前半と同じメロディ（和音が変わっても、同じ流れがくり返す）
+    if (s === 0 && sec % 8 === 0) this.var = sec === 0 ? 0 : (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * (TOWEL_BOX.length - 1)));
+    const box = TOWEL_BOX[this.var];
     // オルゴール：8分音符で、同じ8音をくり返す
     if (s % 2 === 0) {
       const m = box[s / 2];
@@ -587,7 +583,7 @@ class WhiteTowel extends Track {
     // つなぎ：次の区切りへ向けて、タムを軽く
     if (fill && s >= 12) I.tom(c, this.wet, t, [130, 110, 98, 82][s - 12], 0.45);
     // ときどき、高いオルゴールの音がひとつ
-    if (s === 6 && sec % 8 === 5 && Math.random() < 0.7) I.musicbox(c, this.wet, t + d, partB ? 89 : 91, 0.45);
+    if (s === 6 && sec % 8 === 5 && Math.random() < 0.7) I.musicbox(c, this.wet, t + d, 91, 0.45);
   }
 }
 
