@@ -1,7 +1,7 @@
 // 開発者オプションとアドオン
 //   設定の「開発者オプション」をオンにすると、壁の家具に「USB の穴」が加わる
 //   USB の穴にアドオンを差し込むと、その宮殿でアドオンの機能が使える（宮殿ごと）
-//   アドオンはサイト（このブラウザ）に追加しておくもの。標準で「ジャンプ！」と「宮殿エディター」がある
+//   アドオンはサイト（このブラウザ）に追加しておくもの。標準で「ジャンプ！」「スレッジハンマー」「宮殿エディター」がある
 //   自分でコードを書いて追加することもできる（動作の保証はない）
 import * as THREE from './lib/three.module.min.js';
 import { settings, saveSettings } from './settings.js';
@@ -20,6 +20,11 @@ const BUILTIN = {
     id: 'jump', name: 'ジャンプ！', version: '1.0', color: 0xe5534b, builtin: true,
     description: 'ジャンプのボタンと、ジャンプのキー（初期は J）が使えるようになります。低い家具を飛び越えたり、机などの上に乗ったりできます。',
     setup(api) { api.app.addons.jumpOn = true; api.app.ui.setJumpVisible(true); return () => { api.app.addons.jumpOn = false; api.app.ui.setJumpVisible(false); }; },
+  },
+  sledgehammer: {
+    id: 'sledgehammer', name: 'スレッジハンマー', version: '1.0', color: 0x8a8f98, builtin: true,
+    description: '手ツールがスレッジハンマーになります。家具を3回続けて叩くと砕け散って消えます（元に戻すで戻せます）。床・壁・天井には亀裂が入りますが、壊れません。VR では右手で振って叩きます。',
+    setup(api) { api.app.hammer.enable(); return () => api.app.hammer.disable(); },
   },
   palaceEditor: {
     id: 'palaceEditor', name: '宮殿エディター', version: '1.0', color: 0x4d8dff, builtin: true,
@@ -248,7 +253,7 @@ export class Addons {
           <div class="dev-terms">
             <p><b>開発者オプションは、上級者向けの実験的な機能です。</b>内容をよく読み、いちばん下までスクロールしてから「同意する」を押してください。</p>
             <h4>1. できるようになること</h4>
-            <p>開発者オプションをオンにすると、家具の「壁」タブに「USB の穴」が加わります。USB の穴にアドオンを差し込むと、その宮殿でアドオンの機能が使えるようになります。標準で「ジャンプ！」と「宮殿エディター」のアドオンがあり、自分でコードを書いてアドオンを追加することもできます。</p>
+            <p>開発者オプションをオンにすると、家具の「壁」タブに「USB の穴」が加わります。USB の穴にアドオンを差し込むと、その宮殿でアドオンの機能が使えるようになります。標準で「ジャンプ！」「スレッジハンマー」「宮殿エディター」のアドオンがあり、自分でコードを書いてアドオンを追加することもできます。</p>
             <h4>2. 実験的な機能です</h4>
             <p>標準のアドオンを含め、アドオンは実験的な機能です。正常に動作しない場合や、表示が崩れる場合、宮殿の内容が意図どおりに保存されない場合があります。大切な宮殿では、使う前に必ずバックアップを作成してください。</p>
             <h4>3. 自分で追加するアドオン</h4>
@@ -312,7 +317,7 @@ export class Addons {
           <p class="addon-now"></p>
           <div class="addon-list"></div>
           <div class="addon-actions"></div>`;
-        box.querySelector('.addon-now').textContent = !port ? `追加しているアドオン：${this.custom.length} 個（ほかに標準のアドオンが 2 個）` : plugged ? `差し込んでいるアドオン：${this.nameOf(plugged)}` : '今は何も差し込んでいません';
+        box.querySelector('.addon-now').textContent = !port ? `追加しているアドオン：${this.custom.length} 個（ほかに標準のアドオンが 3 個）` : plugged ? `差し込んでいるアドオン：${this.nameOf(plugged)}` : '今は何も差し込んでいません';
         const list = box.querySelector('.addon-list');
         for (const d of this.list()) {
           const row = document.createElement('button');
@@ -334,7 +339,7 @@ export class Addons {
         if (port) btn(plugged === sel ? '差し込み中' : '差し込む', () => {
           if (!selDef) { sfx.error(); this.app.ui.toast('このアドオンはコードにエラーがあるため使えません'); return; }
           this.setPlug(port, sel); sfx.paste();
-          this.app.ui.toast(`「${selDef.name}」を差し込みました${sel === 'jump' ? '（ジャンプのボタンと J キーが使えます）' : sel === 'palaceEditor' ? '（ドアをタップすると「宮殿のカスタマイズ」が出ます）' : ''}`, 3200);
+          this.app.ui.toast(`「${selDef.name}」を差し込みました${sel === 'jump' ? '（ジャンプのボタンと J キーが使えます）' : sel === 'palaceEditor' ? '（ドアをタップすると「宮殿のカスタマイズ」が出ます）' : sel === 'sledgehammer' ? '（手ツールで家具を叩けます）' : ''}`, 3200);
           render();
         }, 'primary', plugged === sel);
         if (plugged) btn('抜く', async () => {

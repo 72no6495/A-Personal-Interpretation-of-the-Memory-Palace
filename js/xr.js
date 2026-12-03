@@ -207,6 +207,8 @@ export class XRMode {
     const p = this.panelHit(r);
     if (p) { c.onPanel = true; this.pressPanel(p); return; }
     c.onPanel = false;
+    // スレッジハンマー：右手のトリガーを押しているあいだ、振ると叩ける
+    if (this.app.hammer.isSwingHand(this, c)) { c.hammerSwing = true; return; }
     // 高さ・角度の編集中：トリガーを押しているあいだ、選んだ家具が手について動く
     if (this.grabEdit) { this.startGrab(c); return; }
     this.toolOwner = c;
@@ -217,6 +219,7 @@ export class XRMode {
     if (!c.down) return;
     c.down = false;
     if (c.onPanel) { c.onPanel = false; return; }
+    if (c.hammerSwing) { c.hammerSwing = false; return; }
     if (this.grab && this.grab.c === c) { this.endGrab(); return; }
     if (this.toolOwner === c) { this.app.tools.active.up(this.rayOf(c), {}); this.toolOwner = null; }
   }
@@ -243,6 +246,9 @@ export class XRMode {
         if (now && !was) this.onButton(side, i);
       }
     }
+
+    // スレッジハンマー（右手）
+    app.hammer.updateVR(this, dt);
 
     // レーザーとホバー
     const ptr = this.pointer();

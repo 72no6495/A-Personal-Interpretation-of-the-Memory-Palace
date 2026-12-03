@@ -3,6 +3,7 @@ import * as THREE from './lib/three.module.min.js';
 import { loadSettings, settings, QUALITY_PPM, isTouchDevice } from './settings.js';
 import { Palace, ROOM, setRoomSize } from './world.js';
 import { Addons } from './addons.js';
+import { Hammer } from './hammer.js';
 import { Player } from './player.js';
 import { History } from './history.js';
 import { Tools } from './tools.js';
@@ -51,6 +52,7 @@ class App {
     this.timers = new EggTimers(this);
     this.crystals = new CrystalBalls(this);
     this.letters = new Letters(this);
+    this.hammer = new Hammer(this);
     this.addons = new Addons(this);
     this.monitors = new Monitors(this);
     this.history.onChange = () => this.ui.updateUndo();
@@ -121,6 +123,7 @@ class App {
       this.crystals.update(dt);
       this.letters.update(dt);
       this.addons.update(dt);
+      this.hammer.update(dt);
       if (this.frameCount % 20 === 0 || this.photo.active !== this._photoWas) { this._photoWas = this.photo.active; this.cullFar(); }
       this.updateNameTags(dt);
       if ((this.frameCount = (this.frameCount || 0) + 1) % 12 === 0) this.ui.updateStick();
@@ -224,7 +227,7 @@ class App {
     try {
       const ps = this.player.state(), fly = this.player.fly;
       const data = JSON.parse(JSON.stringify(w.serialize(ps)));
-      this.addons.stopAll(); this.crystals.clear(); this.letters.clear(); this.music.stopAll(); this.tools.reset();
+      this.addons.stopAll(); this.hammer.clear(); this.crystals.clear(); this.letters.clear(); this.music.stopAll(); this.tools.reset();
       w.dispose(); this.world = null;
       this.addons.prepare(data);
       const nw = await Palace.deserialize(this.renderer, data, QUALITY_PPM[settings.quality] || 160);
@@ -280,6 +283,7 @@ class App {
     this.letters.clear();
     this.toggleCrouch(false);
     this.addons.stopAll();
+    this.hammer.clear();
     this.player.setFly(false);
     this.music.stopAll();
     this.photo.exit();
@@ -323,7 +327,7 @@ class App {
     // 隠すもの：天井・手前の壁（ドアの壁と右の壁）・選択枠・カーソル・置く前の見本
     const t = this.tools;
     const hide = [w.surfaces.get('ceiling').group, w.surfaces.get('wall_s').group, w.surfaces.get('wall_e').group,
-      t.selHelper, t.hovHelper, t.tools.pen.cursor, t.tools.eraser.cursor, t.tools.furniture.ghost, t.tools.image.ghost].filter(Boolean);
+      t.selHelper, t.hovHelper, this.hammer.model, t.tools.pen.cursor, t.tools.eraser.cursor, t.tools.furniture.ghost, t.tools.image.ghost].filter(Boolean);
     const vis = hide.map(o => o.visible);
     hide.forEach(o => { o.visible = false; });
     const prevTarget = R.getRenderTarget(), prevColor = R.getClearColor(new THREE.Color()), prevAlpha = R.getClearAlpha();
