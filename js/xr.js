@@ -949,6 +949,11 @@ export class XRMode {
           add('削除', () => tools.deleteSelected(), 150);
           add('解除', () => tools.setSelected(null), 150);
           if (o.type !== 'gramophone') { x.fillStyle = '#85858b'; x.font = `400 24px ${font}`; x.fillText('トリガーを押したまま動かすと移動できます', 40, cy + 200); }
+        } else if (app.hammer.active) {
+          x.fillStyle = '#2b2b2e'; x.textAlign = 'left'; x.font = `500 32px ${font}`; x.fillText('スレッジハンマー', 40, cy + 30);
+          x.fillStyle = '#85858b'; x.font = `400 26px ${font}`;
+          x.fillText('右手のトリガーを押しながら振ると叩けます', 40, cy + 80);
+          x.fillText('同じ家具を3回続けて叩くと砕けます', 40, cy + 120);
         } else {
           x.fillStyle = '#85858b'; x.textAlign = 'left'; x.font = `400 28px ${font}`;
           x.fillText('トリガーで選択・押したまま動かして移動', 40, cy + 40);
@@ -956,6 +961,8 @@ export class XRMode {
           x.fillText('ドアを選ぶと退出メニュー', 40, cy + 140);
         }
       }
+      // スレッジハンマー（アドオン）：持つ ⇄ 手に持ちかえる
+      if (cur === 'hand' && app.hammer.on && !tools.selected) B(708, cy + 150, 280, 80, app.hammer.holding ? '手に持ちかえる' : 'ハンマーを持つ', () => app.hammer.toggleHolding(), { small: true, on: app.hammer.holding });
       // 下段
       B(36, 520, 180, 96, '元に戻す (X)', () => app.undo(), { disabled: !app.history.canUndo });
       B(228, 520, 180, 96, 'やり直す (Y)', () => app.redo(), { disabled: !app.history.canRedo });

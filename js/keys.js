@@ -42,6 +42,7 @@ export const KEY_ACTIONS = [
   { id: 'nextColor', group: '編集', name: 'ペンの色（次）', keys: ['KeyC'] },
   { id: 'prevColor', group: '編集', name: 'ペンの色（前）', keys: ['Shift+KeyC'] },
   { id: 'nextTone', group: '編集', name: '家具の色', keys: ['KeyT'] },
+  { id: 'hammer', group: '編集', name: 'スレッジハンマー ⇄ 手（アドオン「スレッジハンマー」を差し込んでいるとき）', keys: ['KeyN'] },
   { id: 'penAir', group: '編集', name: 'ペンの浮遊モード（空中に描く）', keys: ['KeyB'] },
   { id: 'place', group: '編集', name: '照準の位置に置く・貼る（家具・画像）', keys: ['Enter'] },
   // 手ツールで選んでいる物
