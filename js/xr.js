@@ -888,6 +888,8 @@ export class XRMode {
         // 浮遊モード：コントローラーの先の空中に描く
         if (cur === 'pen') {
           B(36, ry + 110, 300, 84, st.air ? '浮遊モード：オン' : '浮遊モード：オフ', () => { st.air = !st.air; }, { on: st.air });
+          // バケツ（塗りつぶし）：面を押すと、つながった同じ色のところを塗る
+          if (!st.air) B(348, ry + 110, 300, 84, st.shape === 'fill' ? 'バケツ：オン' : 'バケツ', () => { st.shape = st.shape === 'fill' ? 'free' : 'fill'; }, { on: st.shape === 'fill' });
           if (st.air) B(348, ry + 110, 300, 84, '最後の浮遊線を消す', () => this.app.removeAirStrokes(false), { small: true, disabled: !this.app.world.airStrokes.size });
           // 形（浮遊モードでも使える）
           if (st.air) [['free', 'フリー'], ['line', '直線'], ['rect', '四角'], ['ellipse', '円']].forEach(([id, n], i) => B(660 + i * 82, ry + 110, 76, 84, n, () => { st.shape = id; }, { on: (st.shape === 'air' ? 'free' : st.shape) === id, small: true }));

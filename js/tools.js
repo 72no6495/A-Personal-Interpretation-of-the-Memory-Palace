@@ -24,6 +24,7 @@ export const SHAPES = [
   { id: 'arrow', name: '矢印' },
   { id: 'rect', name: '四角' },
   { id: 'ellipse', name: '円' },
+  { id: 'fill', name: 'バケツ' }, // 塗りつぶし：つながった同じ色のところを、ペンの色で塗る
 ];
 
 export const FONTS = [
@@ -112,6 +113,8 @@ class StrokeTool {
     if (!t) return;
     if (t.target.type === 'door') { this.app.openDoorMenu(); return; }
     if (t.target.type !== 'surface') return;
+    // バケツ：つながった同じ色のところを塗りつぶす
+    if (!this.eraser && this.tools.state.shape === 'fill') { this.fill(t); return; }
     this.shift = !!e.shiftKey;
     this.begin(t);
     sfx.scratchStart(this.eraser);
@@ -258,7 +261,7 @@ class StrokeTool {
   shape() { return this.shapeFor(this.shift); }
   shapeFor(shift) {
     if (this.eraser) return shift ? 'line' : 'free';
-    const sh = this.tools.state.shape === 'air' ? 'free' : this.tools.state.shape;
+    const sh = this.tools.state.shape === 'air' || this.tools.state.shape === 'fill' ? 'free' : this.tools.state.shape; // 浮遊モードのバケツは、フリーとして描く
     return (shift && sh === 'free') ? 'line' : sh;
   }
 
@@ -332,6 +335,71 @@ class StrokeTool {
     }
     ctx.restore();
     s.markDrawn();
+  }
+
+  // ---- バケツ（塗りつぶし） ----
+  //   押したところと同じような色（少しの違いは同じとみなす）で、つながっているところをペンの色・濃さで塗る
+  //   線のふちのぼかし（なめらかにした部分）の下にも1ピクセルだけ回り込んで、すき間に白いふちが残らないようにする
+  fill(t) {
+    const s = t.target.surface, ctx = s.ctx, W = s.cw, H = s.ch;
+    const p = s.uvToPx(t.hit.uv), sx = Math.max(0, Math.min(W - 1, Math.floor(p.x))), sy = Math.max(0, Math.min(H - 1, Math.floor(p.y)));
+    const img = ctx.getImageData(0, 0, W, H), d = img.data;
+    // ペンの色（#rrggbb）と濃さ
+    const st = this.tools.state, hex = parseInt(String(st.color).replace('#', ''), 16);
+    const FR = (hex >> 16) & 255, FG = (hex >> 8) & 255, FB = hex & 255, FA = Math.round(Math.max(0.02, Math.min(1, st.opacity ?? 1)) * 255);
+    const i0 = (sy * W + sx) * 4, R0 = d[i0], G0 = d[i0 + 1], B0 = d[i0 + 2], A0 = d[i0 + 3];
+    const TOL = 40;
+    const same = i => {
+      const a = d[i + 3];
+      if (A0 < 16) return a < 16;                       // 何も描いていないところ（透明）から始めたとき
+      return Math.abs(a - A0) <= TOL && Math.abs(d[i] - R0) <= TOL && Math.abs(d[i + 1] - G0) <= TOL && Math.abs(d[i + 2] - B0) <= TOL;
+    };
+    // すでに同じ色で、不透明に塗ってあるときは何もしない
+    if (FA === 255 && A0 === 255 && Math.abs(R0 - FR) < 3 && Math.abs(G0 - FG) < 3 && Math.abs(B0 - FB) < 3) { sfx.error(); return; }
+    // つながっているところを探す（行ごとに広げる方法）
+    const mask = new Uint8Array(W * H);
+    const stack = [sx, sy];
+    let minX = sx, maxX = sx, minY = sy, maxY = sy;
+    while (stack.length) {
+      const y = stack.pop(), x0 = stack.pop();
+      let x = x0;
+      while (x >= 0 && !mask[y * W + x] && same((y * W + x) * 4)) x--;
+      x++;
+      let upOpen = false, downOpen = false;
+      for (; x < W && !mask[y * W + x] && same((y * W + x) * 4); x++) {
+        mask[y * W + x] = 1;
+        if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (y > 0) { const ok = !mask[(y - 1) * W + x] && same(((y - 1) * W + x) * 4); if (ok && !upOpen) { stack.push(x, y - 1); upOpen = true; } else if (!ok) upOpen = false; }
+        if (y < H - 1) { const ok = !mask[(y + 1) * W + x] && same(((y + 1) * W + x) * 4); if (ok && !downOpen) { stack.push(x, y + 1); downOpen = true; } else if (!ok) downOpen = false; }
+      }
+    }
+    // 1ピクセル外側（線のふち）：今ある色を上にして、その下に塗る
+    const ring = new Uint8Array(W * H);
+    for (let y = Math.max(0, minY - 1); y <= Math.min(H - 1, maxY + 1); y++) for (let x = Math.max(0, minX - 1); x <= Math.min(W - 1, maxX + 1); x++) {
+      const k = y * W + x; if (mask[k]) continue;
+      if ((x > 0 && mask[k - 1]) || (x < W - 1 && mask[k + 1]) || (y > 0 && mask[k - W]) || (y < H - 1 && mask[k + W])) ring[k] = 1;
+    }
+    const fa = FA / 255;
+    const over = (i, topR, topG, topB, topA, botR, botG, botB, botA) => { // 上の色を下の色に重ねる（ふつうの重ね方）
+      const a = topA + botA * (1 - topA);
+      if (a <= 0) { d[i + 3] = 0; return; }
+      d[i] = (topR * topA + botR * botA * (1 - topA)) / a; d[i + 1] = (topG * topA + botG * botA * (1 - topA)) / a; d[i + 2] = (topB * topA + botB * botA * (1 - topA)) / a; d[i + 3] = a * 255;
+    };
+    for (let y = Math.max(0, minY - 1); y <= Math.min(H - 1, maxY + 1); y++) for (let x = Math.max(0, minX - 1); x <= Math.min(W - 1, maxX + 1); x++) {
+      const k = y * W + x, i = k * 4;
+      if (mask[k]) over(i, FR, FG, FB, fa, d[i], d[i + 1], d[i + 2], d[i + 3] / 255);       // 塗る色を上に
+      else if (ring[k]) over(i, d[i], d[i + 1], d[i + 2], d[i + 3] / 255, FR, FG, FB, fa); // ふちは今の色を上に
+    }
+    const rect = s.clampRect({ x: minX - 1, y: minY - 1, w: maxX - minX + 3, h: maxY - minY + 3 });
+    s.snapshot();
+    const before = s.snapshotRegion(rect);
+    ctx.putImageData(img, 0, 0, rect.x, rect.y, rect.w, rect.h);
+    const after = s.getRegion(rect);
+    s.markDrawn();
+    this.app.history.push({ undo: () => s.putRegion(before, rect), redo: () => s.putRegion(after, rect) });
+    if (this.app.world) this.app.world.stats.strokes++;
+    this.app.markDirty();
+    sfx.paste();
   }
 
   commit() {
