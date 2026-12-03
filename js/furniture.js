@@ -791,15 +791,19 @@ const BUILDERS = {
     const g = group(), text = props.text || '';
     const n = Math.max(1, Math.min(6, text.trim() ? pageCount(text) : 1));
     // 描ける面（少し浮いている）より上に置く：下に埋もれるとタップが便箋に届かない
-    const W = 0.148, H = 0.21, paper = M(0xfffdf6), BASE = OVERLAY_Z + 0.001;
+    // 紙は少しクリーム色に（明るい部屋で、白い床と同じ真っ白にならないように）
+    const W = 0.148, H = 0.21, paper = M(0xeee6d6), BASE = OVERLAY_Z + 0.001;
     const rnd = mulberry(Math.floor((props.seed || 0.5) * 1e6));
+    // 白い床や白い机の上でも見えるよう、うすい影と、紙のふち（少し濃い色）をつける
+    g.add(softShadow(W + 0.07, H + 0.07, BASE - 0.0003, 0.4));
+    const edge = M(0xc8c0b0);
     for (let k = 0; k < n; k++) {
       const top = k === n - 1;
       const sheet = new THREE.Group();
       sheet.position.set((rnd() - 0.5) * 0.012 * (n - 1 - k), BASE + k * 0.0009, (rnd() - 0.5) * 0.012 * (n - 1 - k));
       sheet.rotation.y = top ? 0 : (rnd() - 0.5) * 0.12;
-      sheet.add(box(W, 0.0006, H, paper, 0, 0, 0));
-      if (top) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ map: letterTexture(text, 0) })); pl.rotation.x = -Math.PI / 2; pl.position.y = 0.00035; sheet.add(pl); }
+      sheet.add(box(W + 0.002, 0.0005, H + 0.002, edge, 0, -0.00006, 0), box(W, 0.0006, H, paper, 0, 0, 0));
+      if (top) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ map: letterTexture(text, 0), color: 0xeee8dc })); pl.rotation.x = -Math.PI / 2; pl.position.y = 0.00035; sheet.add(pl); }
       g.add(sheet);
     }
     return { group: g, surfaces: [] };
@@ -808,6 +812,7 @@ const BUILDERS = {
   envelope(t, props = {}) {
     const L = envLook(props.env), sh = ENV_SHAPES[L.shape], W = sh.w, H = sh.h, T = 0.004;
     const col = M(ENV_COLORS[L.color][1]), g = group(box(W, T, H, col, 0, T / 2, 0));
+    g.add(softShadow(W + 0.07, H + 0.07, OVERLAY_Z + 0.0003, 0.4)); // 白い床の上でも見えるように
     const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ map: envelopeTexture(L, !!props.opened) }));
     face.rotation.x = -Math.PI / 2; face.position.y = T + 0.0003; g.add(face);
     if (props.opened) {
@@ -1634,4 +1639,19 @@ function haloTexture() {
   x.fillStyle = g; x.fillRect(0, 0, 128, 128);
   haloTex = new THREE.CanvasTexture(c); haloTex.colorSpace = THREE.SRGBColorSpace;
   return haloTex;
+}
+
+// うすい影（床や机に置いた平たい物の下に敷く。ふちがぼやけた四角）
+let softShadowTex = null;
+function softShadow(w, h, y, opacity = 0.2) {
+  if (!softShadowTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    x.shadowColor = 'rgba(0,0,0,1)'; x.shadowBlur = 18; x.fillStyle = '#000';
+    x.fillRect(30, 30, 68, 68);
+    softShadowTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: softShadowTex, color: 0x000000, transparent: true, opacity, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = y; m.renderOrder = 2; m.raycast = () => {};
+  return m;
 }
