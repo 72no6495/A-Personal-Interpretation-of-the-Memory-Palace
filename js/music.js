@@ -480,105 +480,58 @@ class Rumination extends Track {
   }
 }
 
-// ---- 7. 白いタオル（ミニマルミュージック） ----
+// ---- 7. 水飲み鳥は首肯する（ミニマルミュージック） ----  ※ 以前の曲名は「白いタオル」（id は towel のまま）
 // 単調なオルゴールの短いメロディ（8音）がずっとくり返す。その下に、ベース・やわらかいドラム・
-// アンビエンス（パッドと、かすかなレコードのノイズ）が出たり入ったりする。64小節（約3分）でひとめぐり
-//   前半（A）  0〜3：オルゴールとアンビエンスだけ / 4〜7：ベース / 8〜23：ドラム（16〜23 はうしろでそっと別のメロディ）
-//             24〜27：ドラムが抜ける / 28〜31：もう一度ドラム
-//   後半（B）  32〜39：和音が変わり（オルゴールは前半と同じメロディ）、軽いドラムとうしろのメロディ / 40〜47：いちばんにぎやか
-//             48〜55：ドラムが抜けて、オルゴールとうしろのメロディだけ / 56〜61：前半の和音に戻る / 62〜63：ドラムが抜けて、最初へ
-//   メロディは8小節ごとに少しだけ変わる
+// アンビエンス（パッドと、かすかなレコードのノイズ）が出たり入ったりする。32小節でひとめぐり
+//   0〜3小節：オルゴールとアンビエンスだけ / 4〜7：ベースが入る / 8〜23：ドラムが入る
+//   24〜27：ドラムが抜ける（ひと休み）/ 28〜31：もう一度ドラム。メロディは8小節ごとに少しだけ変わる
 const TOWEL_CHORDS = [ // | Fmaj7 | G6 | Em7 | Am7 |（ルート, パッド）
   [41, [57, 60, 64, 65]], [43, [55, 59, 62, 64]], [40, [55, 59, 62, 64]], [45, [55, 57, 60, 64]],
-];
-const TOWEL_CHORDS_B = [ // | B♭maj7 | Am7 | Gm7 | C |
-  [46, [58, 62, 65, 69]], [45, [57, 60, 64, 67]], [43, [55, 58, 62, 65]], [48, [55, 60, 64, 67]],
 ];
 const TOWEL_BOX = [ // オルゴールのメロディ（8分音符×8 = 1小節）。どの和音にも合う音だけ
   [76, 79, 84, 79, 76, 74, 72, 74],
   [76, 79, 84, 79, 81, 79, 76, 74],
   [76, 79, 84, 86, 84, 79, 76, 79],
 ];
-// うしろのメロディ：1小節に2つの長い音（2分音符）。オルゴールより低く、やわらかく
-const TOWEL_BACK = [[69, 67], [71, 67], [67, 64], [69, 72]];
-const TOWEL_BACK_B = [[69, 65], [67, 64], [65, 62], [64, 67]];
 class WhiteTowel extends Track {
   constructor(p) { super(p); this.bpm = 84; this.spb = 4; this.var = 0; } // 16分音符で刻む
-  // うしろのメロディの音（ゆっくり立ち上がる、少しゆれるやわらかい音）
-  back(t, m, dur, vol) {
-    const c = this.c, g = c.createGain(); g.connect(this.wet);
-    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1800; f.connect(g);
-    const o = osc(c, 'sine', mtof(m), t, t + dur + 1.2, f);
-    const o2 = osc(c, 'triangle', mtof(m) * 1.002, t, t + dur + 1.2, f);
-    const lfo = c.createOscillator(); lfo.frequency.value = 4.6; const lg = c.createGain(); lg.gain.value = 3; lfo.connect(lg); lg.connect(o.detune); lg.connect(o2.detune); lfo.start(t); lfo.stop(t + dur + 1.2);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05 * vol, t + Math.min(0.35, dur * 0.4));
-    g.gain.setValueAtTime(0.05 * vol, t + dur * 0.8); g.gain.linearRampToValueAtTime(0.0001, t + dur + 1.1);
-  }
   step(i, t, d) {
-    const c = this.c, s = i % 16, bar = Math.floor(i / 16), sec = bar % 64;
-    const partB = sec >= 32 && sec < 56; // 和音が変わるところ（オルゴールはそのまま）
-    const [root, pad] = (partB ? TOWEL_CHORDS_B : TOWEL_CHORDS)[bar % 4];
+    const c = this.c, s = i % 16, bar = Math.floor(i / 16), sec = bar % 32;
+    const [root, pad] = TOWEL_CHORDS[bar % 4];
     const human = () => (Math.random() - 0.5) * d * 0.06;
-    // 各部分で鳴るもの
-    const bass = sec >= 4;
-    const drums = (sec >= 8 && sec < 24) || (sec >= 28 && sec < 48) || (sec >= 56 && sec < 62);
-    const lightDrums = sec >= 32 && sec < 40;                                 // 後半の入り：軽いドラム
-    const backOn = (sec >= 16 && sec < 24) || (sec >= 32 && sec < 62);        // うしろのメロディ
-    const backVol = sec < 24 ? 0.6 : sec >= 48 && sec < 56 ? 1.15 : 0.9;
-    const fill = sec === 23 || sec === 31 || sec === 39 || sec === 47 || sec === 55;
-    const longBass = sec >= 48 && sec < 56;                                   // ひと休み：長いベースだけ
+    const bass = sec >= 4, drums = (sec >= 8 && sec < 24) || sec >= 28, fill = sec === 23 || sec === 31;
     // メロディの形：8小節ごとに変わる（いつも同じ形から始めて、ときどき少しだけ違う形に）
-    // オルゴールは後半も前半と同じメロディ（和音が変わっても、同じ流れがくり返す）
-    if (s === 0 && sec % 8 === 0) this.var = sec === 0 ? 0 : (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * (TOWEL_BOX.length - 1)));
-    const box = TOWEL_BOX[this.var];
+    if (s === 0 && sec % 8 === 0) this.var = sec === 0 ? 0 : (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * 2));
     // オルゴール：8分音符で、同じ8音をくり返す
     if (s % 2 === 0) {
-      const m = box[s / 2];
+      const m = TOWEL_BOX[this.var][s / 2];
       I.musicbox(c, this.wet, t + human(), m, s === 0 ? 1.45 : 1.2);
       // ドラムがないところでは、1オクターブ下でそっと重ねる
       if (!drums && s % 4 === 0) I.musicbox(c, this.wet, t + human(), m - 12, 0.55);
     }
     if (s === 0) {
       // アンビエンス：パッド（ゆっくりふくらむ）と、かすかなレコードのノイズ
-      I.pad(c, this.wet, t, pad, d * 16, partB ? 0.65 : 0.55);
+      I.pad(c, this.wet, t, pad, d * 16, 0.55);
       const ng = c.createGain(); ng.connect(this.out);
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.connect(ng);
       noiseSrc(c, t, d * 16 + 0.2, lp); ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.012, t + d * 2); ng.gain.setValueAtTime(0.012, t + d * 14); ng.gain.linearRampToValueAtTime(0.0001, t + d * 16 + 0.2);
-      // ベース：小節の頭と3拍目のウラ（ゆったり）。ひと休みのところは長い音だけ
-      if (bass) I.bass(c, this.out, t, root, d * (longBass ? 15 : 9), longBass ? 0.36 : 0.42);
+      // ベース：小節の頭と3拍目のウラ（ゆったり）
+      if (bass) I.bass(c, this.out, t, root, d * 9, 0.42);
     }
-    if (bass && !longBass && s === 10) I.bass(c, this.out, t, root + (bar % 2 ? 7 : 12), d * 5, 0.3);
-    // うしろのメロディ：目立ちすぎないよう、小さく遠くで
-    if (backOn && (s === 0 || s === 8)) {
-      const m = (partB ? TOWEL_BACK_B : TOWEL_BACK)[bar % 4][s / 8];
-      this.back(t + human(), m, d * 7.5, backVol);
-    }
+    if (bass && s === 10) I.bass(c, this.out, t, root + (bar % 2 ? 7 : 12), d * 5, 0.3);
     // レコードのプチッという音
     if (Math.random() < 0.025) {
       const g = c.createGain(); g.connect(this.out);
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000; hp.connect(g);
       const tc = t + Math.random() * d; noiseSrc(c, tc, 0.01, hp); env(c, g, tc, 0.0005, 0.05, 0.006);
     }
-    // ドラム：やわらかく、すき間の多いビート（後半の入りは、さらに軽く）
-    if (drums && lightDrums) {
-      if (s === 0) I.kick(c, this.out, t, 0.36);
-      if (s === 8) { // リムショット（カツッ）
-        const g = c.createGain(); g.connect(this.wet);
-        for (const r of [1, 1.62]) osc(c, 'triangle', 820 * r, t, t + 0.06, g);
-        env(c, g, t, 0.001, 0.05, 0.05);
-      }
-      if (s % 4 === 2) I.hat(c, this.out, t + human(), 0.22);
-    } else if (drums) {
+    // ドラム：やわらかく、すき間の多いビート
+    if (drums) {
       if (s === 0 || s === 7 || (s === 10 && bar % 2 === 1)) I.kick(c, this.out, t, s === 0 ? 0.42 : 0.3);
       if (s === 4 || s === 12) { I.snare(c, this.wet, t + human(), 0.2, true); I.snare(c, this.out, t, 0.07, true); }
       if (s % 2 === 0) I.hat(c, this.out, t + human(), s % 4 === 2 ? 0.3 : 0.16);
       else if (Math.random() < 0.35) I.hat(c, this.out, t + human(), 0.1); // 16分のかすかな刻み
       if (s === 14 && bar % 4 === 3) I.hat(c, this.out, t, 0.32, true);
-      // いちばんにぎやかなところ：ウラ拍の軽いオープンハイハットと、ときどきのシンバル
-      if (sec >= 40 && sec < 48) {
-        if (s === 6 && bar % 2 === 0) I.hat(c, this.out, t, 0.18, true);
-        if (s === 0 && sec === 40) I.crash(c, this.wet, t, 0.25);
-      }
     }
     // つなぎ：次の区切りへ向けて、タムを軽く
     if (fill && s >= 12) I.tom(c, this.wet, t, [130, 110, 98, 82][s - 12], 0.45);
@@ -588,17 +541,17 @@ class WhiteTowel extends Track {
 }
 
 // 曲ごとの音量差をならす
-const TRACK_LEVEL = { ambient: 2.8, slowjazz: 1.45, swing: 0.8, psytechno: 0.85, dnb: 1.2, rumination: 1.5, towel: 2.0 };
+const TRACK_LEVEL = { ambient: 2.8, slowjazz: 1.45, swing: 0.8, psytechno: 0.85, dnb: 1.2, rumination: 1.5, towel: 2.2 };
 
 // name：曲名、genre：ジャンル（小さく添える）
 export const TRACKS = [
   { id: 'ambient', name: '澄んだ水面', genre: 'アンビエント', cls: AmbientTrack },
   { id: 'slowjazz', name: 'あなただけの時間', genre: 'スロージャズ', cls: SlowJazz },
   { id: 'swing', name: 'ひらめいた！', genre: 'スウィング', cls: FastSwing },
+  { id: 'towel', name: '水飲み鳥は首肯する', genre: 'ミニマルミュージック', cls: WhiteTowel },
   { id: 'psytechno', name: '深層心理のスポンジ', genre: 'サイケデリックテクノ', cls: PsyTechno },
   { id: 'dnb', name: '駆け巡るシナプス', genre: 'ドラムンベース', cls: DrumNBass },
   { id: 'rumination', name: '反芻思考', genre: '実験音楽', cls: Rumination },
-  { id: 'towel', name: '白いタオル', genre: 'ミニマルミュージック', cls: WhiteTowel },
 ];
 
 // ============================================================
