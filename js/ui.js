@@ -210,6 +210,7 @@ export class UI {
         if (a === 'load') this.showScreen('load');
         if (a === 'settings') this.showScreen('settings');
         if (a === 'help') this.toggleHelp();
+        if (a === 'addons') this.app.addons.openManager();
       });
     });
     this.$('load').querySelector('[data-action=back]').onclick = () => { sfx.click(); this.showScreen('title'); };
@@ -228,8 +229,12 @@ export class UI {
     this.showScreen('settings');
   }
 
+  // タイトルの「アドオン」は、開発者オプションがオンのときだけ出す
+  refreshTitleButtons() { const b = this.$('title').querySelector('[data-action=addons]'); if (b) b.classList.toggle('hidden', !settings.devOptions); }
+
   showScreen(name) {
     for (const id of ['title', 'load', 'settings']) this.$(id).classList.toggle('hidden', id !== name);
+    if (name === 'title') this.refreshTitleButtons();
     if (name === 'load') this.renderPalaceList();
     if (name === 'settings') this.renderSettings(this.$('settings-form'));
   }
