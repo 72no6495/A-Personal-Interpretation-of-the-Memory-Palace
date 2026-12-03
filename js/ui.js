@@ -660,6 +660,11 @@ export class UI {
       }
     } else if (name === 'furniture') {
       this.buildCatalog(p);
+    } else if (name === 'hand' && this.app.hammer && this.app.hammer.active) {
+      // スレッジハンマー（アドオン）を使っているあいだは、選ぶ代わりに叩く
+      group(el('span', 'sel-title', 'スレッジハンマー'));
+      sep();
+      group(label(isTouchDevice ? 'タップした家具を叩く。同じ家具を3回続けて叩くと砕け散ります（元に戻すで戻せます）。床・壁・天井には亀裂が入ります' : 'クリックした家具を叩く。同じ家具を3回続けて叩くと砕け散ります（元に戻すで戻せます）。床・壁・天井には亀裂が入ります'));
     } else if (name === 'hand') {
       const o = tools.selected;
       const multiChip = () => isTouchDevice ? chip(tools.multiMode ? '複数選択中' : '複数選択', tools.multiMode, () => { tools.multiMode = !tools.multiMode; this.toast(tools.multiMode ? 'タップで選択に足す・外す' : '複数選択を終えました', 1500); this.updateToolPanel(); }) : null;

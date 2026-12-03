@@ -778,6 +778,7 @@ class HandTool {
 
   hover(ndc) {
     if (this.drag) return;
+    if (this.app.hammer.active) { this.tools.setHover(null); return; } // スレッジハンマー：選ばない
     const t = this.app.pickAt(ndc);
     const obj = this.resolve(t);
     this.tools.setHover(obj && obj !== this.tools.selected ? obj : null);
@@ -786,6 +787,7 @@ class HandTool {
 
   // スマホ：この位置からドラッグで動かせるか
   canDragAt(ndc) {
+    if (this.app.hammer.active) return false;
     const t = this.app.pickAt(ndc);
     const obj = this.resolve(t);
     return !!obj && obj === this.tools.selected;
@@ -813,6 +815,7 @@ class HandTool {
   }
 
   tap(ndc, e = {}) {
+    if (this.app.hammer.active) { this.app.hammer.strike(ndc); return; } // スレッジハンマーで叩く
     const t = this.app.pickAt(ndc);
     if (t && t.target.type === 'door') { this.app.openDoorMenu(); return; }
     const obj = this.resolve(t);
@@ -838,6 +841,7 @@ class HandTool {
   }
 
   down(ndc, e = {}) {
+    if (this.app.hammer.active) { if (!ndc.ray) this.app.hammer.strike(ndc); return; } // スレッジハンマーで叩く（VR は振って叩く）
     const t = this.app.pickAt(ndc);
     if (t && t.target.type === 'door') { this.app.openDoorMenu(); return; }
     const obj = this.resolve(t);
