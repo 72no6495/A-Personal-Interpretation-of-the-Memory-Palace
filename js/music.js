@@ -480,40 +480,78 @@ class Rumination extends Track {
   }
 }
 
-// ---- 7. 白いタオル（ミニマルミュージック・オルゴール） ----
-// 少しずつ形を変えながら、同じ短いフレーズをくり返す。長さの違う2つのフレーズがずれていく
-const TOWEL_A = [72, 76, 79, 76, 74, 79, 77, 74, 72, 76, 79, 84];
-const TOWEL_B = [60, 67, 64, 67, 62, 67, 65, 67, 64, 67, 60, 67, 64];
+// ---- 7. 水飲み鳥は首肯する（ミニマルミュージック） ----  ※ 以前の曲名は「白いタオル」（id は towel のまま）
+// 単調なオルゴールの短いメロディ（8音）がずっとくり返す。その下に、ベース・やわらかいドラム・
+// アンビエンス（パッドと、かすかなレコードのノイズ）が出たり入ったりする。32小節でひとめぐり
+//   0〜3小節：オルゴールとアンビエンスだけ / 4〜7：ベースが入る / 8〜23：ドラムが入る
+//   24〜27：ドラムが抜ける（ひと休み）/ 28〜31：もう一度ドラム。メロディは8小節ごとに少しだけ変わる
+const TOWEL_CHORDS = [ // | Fmaj7 | G6 | Em7 | Am7 |（ルート, パッド）
+  [41, [57, 60, 64, 65]], [43, [55, 59, 62, 64]], [40, [55, 59, 62, 64]], [45, [55, 57, 60, 64]],
+];
+const TOWEL_BOX = [ // オルゴールのメロディ（8分音符×8 = 1小節）。どの和音にも合う音だけ
+  [76, 79, 84, 79, 76, 74, 72, 74],
+  [76, 79, 84, 79, 81, 79, 76, 74],
+  [76, 79, 84, 86, 84, 79, 76, 79],
+];
 class WhiteTowel extends Track {
-  constructor(p) { super(p); this.bpm = 64; this.spb = 2; this.a = TOWEL_A.slice(); this.b = TOWEL_B.slice(); } // ゆっくりしたテンポ
+  constructor(p) { super(p); this.bpm = 84; this.spb = 4; this.var = 0; } // 16分音符で刻む
   step(i, t, d) {
-    const c = this.c;
-    // 4周ごとに1音だけ入れかえる（ミニマルミュージックらしく、ゆっくり変化）
-    if (i % (this.a.length * 4) === 0 && i > 0) {
-      const k = Math.floor(Math.random() * this.a.length), scale = [72, 74, 76, 79, 81, 84];
-      this.a[k] = scale[Math.floor(Math.random() * scale.length)];
+    const c = this.c, s = i % 16, bar = Math.floor(i / 16), sec = bar % 32;
+    const [root, pad] = TOWEL_CHORDS[bar % 4];
+    const human = () => (Math.random() - 0.5) * d * 0.06;
+    const bass = sec >= 4, drums = (sec >= 8 && sec < 24) || sec >= 28, fill = sec === 23 || sec === 31;
+    // メロディの形：8小節ごとに変わる（いつも同じ形から始めて、ときどき少しだけ違う形に）
+    if (s === 0 && sec % 8 === 0) this.var = sec === 0 ? 0 : (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * 2));
+    // オルゴール：8分音符で、同じ8音をくり返す
+    if (s % 2 === 0) {
+      const m = TOWEL_BOX[this.var][s / 2];
+      I.musicbox(c, this.wet, t + human(), m, s === 0 ? 1.45 : 1.2);
+      // ドラムがないところでは、1オクターブ下でそっと重ねる
+      if (!drums && s % 4 === 0) I.musicbox(c, this.wet, t + human(), m - 12, 0.55);
     }
-    const human = () => (Math.random() - 0.5) * d * 0.04;
-    I.musicbox(c, this.wet, t + human(), this.a[i % this.a.length], 1);
-    // 低いほうのフレーズは 13 音で、上のフレーズ（12 音）と少しずつずれていく
-    if (i >= 24 && i % 2 === 0) I.musicbox(c, this.wet, t + human(), this.b[(i / 2) % this.b.length], 0.75);
-    // ときどき高い音がひとつ
-    if (i % 48 === 40 && Math.random() < 0.7) I.musicbox(c, this.wet, t + d * 0.5, 91, 0.5);
+    if (s === 0) {
+      // アンビエンス：パッド（ゆっくりふくらむ）と、かすかなレコードのノイズ
+      I.pad(c, this.wet, t, pad, d * 16, 0.55);
+      const ng = c.createGain(); ng.connect(this.out);
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.connect(ng);
+      noiseSrc(c, t, d * 16 + 0.2, lp); ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.012, t + d * 2); ng.gain.setValueAtTime(0.012, t + d * 14); ng.gain.linearRampToValueAtTime(0.0001, t + d * 16 + 0.2);
+      // ベース：小節の頭と3拍目のウラ（ゆったり）
+      if (bass) I.bass(c, this.out, t, root, d * 9, 0.42);
+    }
+    if (bass && s === 10) I.bass(c, this.out, t, root + (bar % 2 ? 7 : 12), d * 5, 0.3);
+    // レコードのプチッという音
+    if (Math.random() < 0.025) {
+      const g = c.createGain(); g.connect(this.out);
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000; hp.connect(g);
+      const tc = t + Math.random() * d; noiseSrc(c, tc, 0.01, hp); env(c, g, tc, 0.0005, 0.05, 0.006);
+    }
+    // ドラム：やわらかく、すき間の多いビート
+    if (drums) {
+      if (s === 0 || s === 7 || (s === 10 && bar % 2 === 1)) I.kick(c, this.out, t, s === 0 ? 0.42 : 0.3);
+      if (s === 4 || s === 12) { I.snare(c, this.wet, t + human(), 0.2, true); I.snare(c, this.out, t, 0.07, true); }
+      if (s % 2 === 0) I.hat(c, this.out, t + human(), s % 4 === 2 ? 0.3 : 0.16);
+      else if (Math.random() < 0.35) I.hat(c, this.out, t + human(), 0.1); // 16分のかすかな刻み
+      if (s === 14 && bar % 4 === 3) I.hat(c, this.out, t, 0.32, true);
+    }
+    // つなぎ：次の区切りへ向けて、タムを軽く
+    if (fill && s >= 12) I.tom(c, this.wet, t, [130, 110, 98, 82][s - 12], 0.45);
+    // ときどき、高いオルゴールの音がひとつ
+    if (s === 6 && sec % 8 === 5 && Math.random() < 0.7) I.musicbox(c, this.wet, t + d, 91, 0.45);
   }
 }
 
 // 曲ごとの音量差をならす
-const TRACK_LEVEL = { ambient: 2.8, slowjazz: 1.45, swing: 0.8, psytechno: 0.85, dnb: 1.2, rumination: 1.5, towel: 4.6 };
+const TRACK_LEVEL = { ambient: 2.8, slowjazz: 1.45, swing: 0.8, psytechno: 0.85, dnb: 1.2, rumination: 1.5, towel: 2.2 };
 
 // name：曲名、genre：ジャンル（小さく添える）
 export const TRACKS = [
   { id: 'ambient', name: '澄んだ水面', genre: 'アンビエント', cls: AmbientTrack },
   { id: 'slowjazz', name: 'あなただけの時間', genre: 'スロージャズ', cls: SlowJazz },
   { id: 'swing', name: 'ひらめいた！', genre: 'スウィング', cls: FastSwing },
+  { id: 'towel', name: '水飲み鳥は首肯する', genre: 'ミニマルミュージック', cls: WhiteTowel },
   { id: 'psytechno', name: '深層心理のスポンジ', genre: 'サイケデリックテクノ', cls: PsyTechno },
   { id: 'dnb', name: '駆け巡るシナプス', genre: 'ドラムンベース', cls: DrumNBass },
   { id: 'rumination', name: '反芻思考', genre: '実験音楽', cls: Rumination },
-  { id: 'towel', name: '白いタオル', genre: 'ミニマルミュージック', cls: WhiteTowel },
 ];
 
 // ============================================================
