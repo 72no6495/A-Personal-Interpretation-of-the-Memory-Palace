@@ -428,7 +428,9 @@ export class UI {
     ib('btn-face', 'face', () => this.app.faceSurface());
     ib('btn-zoom', 'zoom', () => this.app.toggleZoom());
     ib('btn-crouch', 'crouch', () => this.app.toggleCrouch());
-    ib('btn-jump', 'jump', () => this.app.addons.jump());
+    // ジャンプ：押した瞬間に跳ぶ（スマホで移動スティックを触りながらでも押せるように、click ではなく pointerdown で）
+    { const jb = this.$('btn-jump'); jb.innerHTML = ICONS.jump; jb.style.touchAction = 'none';
+      jb.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.app.addons.jump(); }); }
     ib('btn-help', 'help', () => this.toggleHelp());
     ib('btn-fullscreen', 'fullscreen', () => toggleFullscreen(this));
     ib('btn-photo', 'camera', () => this.app.photo.toggle());

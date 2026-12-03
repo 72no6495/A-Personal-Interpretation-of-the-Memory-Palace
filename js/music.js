@@ -498,16 +498,17 @@ class WhiteTowel extends Track {
   step(i, t, d) {
     const c = this.c, s = i % 16, bar = Math.floor(i / 16), sec = bar % 32;
     const [root, pad] = TOWEL_CHORDS[bar % 4];
-    const human = () => (Math.random() - 0.5) * d * 0.06;
+    // 少しだけ揺らしたタイミング（0 より前にはしない：区切りの最初の音がマイナスの時刻になると、その拍がまるごと鳴らなくなる）
+    const ht = () => Math.max(0, t + (Math.random() - 0.5) * d * 0.06);
     const bass = sec >= 4, drums = (sec >= 8 && sec < 24) || sec >= 28, fill = sec === 23 || sec === 31;
     // メロディの形：8小節ごとに変わる（いつも同じ形から始めて、ときどき少しだけ違う形に）
     if (s === 0 && sec % 8 === 0) this.var = sec === 0 ? 0 : (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * 2));
     // オルゴール：8分音符で、同じ8音をくり返す
     if (s % 2 === 0) {
       const m = TOWEL_BOX[this.var][s / 2];
-      I.musicbox(c, this.wet, t + human(), m, s === 0 ? 1.45 : 1.2);
+      I.musicbox(c, this.wet, ht(), m, s === 0 ? 1.45 : 1.2);
       // ドラムがないところでは、1オクターブ下でそっと重ねる
-      if (!drums && s % 4 === 0) I.musicbox(c, this.wet, t + human(), m - 12, 0.55);
+      if (!drums && s % 4 === 0) I.musicbox(c, this.wet, ht(), m - 12, 0.55);
     }
     if (s === 0) {
       // アンビエンス：パッド（ゆっくりふくらむ）と、かすかなレコードのノイズ
@@ -528,9 +529,9 @@ class WhiteTowel extends Track {
     // ドラム：やわらかく、すき間の多いビート
     if (drums) {
       if (s === 0 || s === 7 || (s === 10 && bar % 2 === 1)) I.kick(c, this.out, t, s === 0 ? 0.42 : 0.3);
-      if (s === 4 || s === 12) { I.snare(c, this.wet, t + human(), 0.2, true); I.snare(c, this.out, t, 0.07, true); }
-      if (s % 2 === 0) I.hat(c, this.out, t + human(), s % 4 === 2 ? 0.3 : 0.16);
-      else if (Math.random() < 0.35) I.hat(c, this.out, t + human(), 0.1); // 16分のかすかな刻み
+      if (s === 4 || s === 12) { I.snare(c, this.wet, ht(), 0.2, true); I.snare(c, this.out, t, 0.07, true); }
+      if (s % 2 === 0) I.hat(c, this.out, ht(), s % 4 === 2 ? 0.3 : 0.16);
+      else if (Math.random() < 0.35) I.hat(c, this.out, ht(), 0.1); // 16分のかすかな刻み
       if (s === 14 && bar % 4 === 3) I.hat(c, this.out, t, 0.32, true);
     }
     // つなぎ：次の区切りへ向けて、タムを軽く
@@ -548,7 +549,7 @@ export const TRACKS = [
   { id: 'ambient', name: '澄んだ水面', genre: 'アンビエント', cls: AmbientTrack },
   { id: 'slowjazz', name: 'あなただけの時間', genre: 'スロージャズ', cls: SlowJazz },
   { id: 'swing', name: 'ひらめいた！', genre: 'スウィング', cls: FastSwing },
-  { id: 'towel', name: '水飲み鳥は首肯する', genre: 'ミニマルミュージック', cls: WhiteTowel },
+  { id: 'towel', name: '水飲み鳥は首肯する', genre: 'テーマソング', cls: WhiteTowel },
   { id: 'psytechno', name: '深層心理のスポンジ', genre: 'サイケデリックテクノ', cls: PsyTechno },
   { id: 'dnb', name: '駆け巡るシナプス', genre: 'ドラムンベース', cls: DrumNBass },
   { id: 'rumination', name: '反芻思考', genre: '実験音楽', cls: Rumination },

@@ -95,8 +95,8 @@ export function drawLetterPage(x, text, index) {
   x.save();
   x.fillStyle = '#fffdf6'; x.fillRect(0, 0, W, H);
   // 淡い罫線と、上の飾りの線
-  x.strokeStyle = 'rgba(200,120,120,0.35)'; x.lineWidth = 2; x.beginPath(); x.moveTo(36, 40); x.lineTo(W - 36, 40); x.stroke();
-  x.strokeStyle = 'rgba(150,170,200,0.4)'; x.lineWidth = 1.4;
+  x.strokeStyle = 'rgba(200,110,110,0.55)'; x.lineWidth = 2; x.beginPath(); x.moveTo(36, 40); x.lineTo(W - 36, 40); x.stroke();
+  x.strokeStyle = 'rgba(130,155,195,0.6)'; x.lineWidth = 1.4;
   for (let i = 0; i <= LINES; i++) { const y = TOP + 10 + i * LINE_H; x.beginPath(); x.moveTo(40, y); x.lineTo(W - 40, y); x.stroke(); }
   x.fillStyle = '#2e2a26'; x.font = FONT; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
   lines.forEach((l, i) => x.fillText(l, MARGIN_X, TOP + i * LINE_H));
