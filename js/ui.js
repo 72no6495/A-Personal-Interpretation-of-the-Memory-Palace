@@ -12,6 +12,10 @@ import { downloadBlob, thumbFileName } from './storage.js';
 import { helpTabs } from './help.js';
 import { KEY_ACTIONS, KEY_GROUPS, keysOf, keyLabel, labelOf, assign, unassign, resetKeys, comboOf, isModifier, isReserved } from './keys.js';
 
+// 版と製作（タイトル画面と操作説明に出す）
+export const APP_VERSION = 'v1.0';
+export const OFFICIAL_SITE = 'https://72no6495.web.fc2.com/';
+
 const svg = (inner, vb = '0 0 24 24') => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
 export const ICONS = {
   hand: svg('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v6"/><path d="M17 11a1.5 1.5 0 0 1 3 0v3a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L4.3 14a1.6 1.6 0 0 1 2.6-1.9L8 13.5"/>'),
@@ -201,6 +205,7 @@ export class UI {
   // ================= タイトル =================
   setupTitle() {
     const t = this.$('title');
+    const ver = this.$('title-ver'); if (ver) ver.textContent = APP_VERSION;
     t.querySelectorAll('[data-action]').forEach(b => {
       b.addEventListener('pointerenter', () => sfx.hover());
       b.addEventListener('click', () => {
@@ -1091,7 +1096,8 @@ export class UI {
     let cur = this._helpTab && tabs.some(t => t.id === this._helpTab) ? this._helpTab : 'start';
     this.openModal((box, close) => {
       box.innerHTML = `<h3>操作説明</h3><div class="help-tabs"></div><div class="help-body"></div>
-        <div class="row"><button class="btn" data-a="keys">キーの割り当てを変える</button><button class="btn primary" data-a="close">閉じる</button></div>`;
+        <div class="row"><button class="btn" data-a="keys">キーの割り当てを変える</button><button class="btn primary" data-a="close">閉じる</button></div>
+        <div class="help-credit">A Personal Interpretation of the Memory Palace（メモパラス）${APP_VERSION}<br>製作：夏之虫叫号エンターテイメント ／ 公式サイト <a href="${OFFICIAL_SITE}" target="_blank" rel="noopener">${OFFICIAL_SITE}</a></div>`;
       box.querySelector('[data-a=keys]').onclick = () => { sfx.click(); close(); this.openKeyBindings(); };
       const bar = box.querySelector('.help-tabs'), body = box.querySelector('.help-body');
       const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
